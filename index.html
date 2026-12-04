@@ -140,9 +140,10 @@ const CAT = {
   PLATE:     { name:'แผ่นเหล็ก',  icon:'🟫', unit:'แผ่น', tone:'amber'  },
   SHEETPILE: { name:'ชีทพาย',    icon:'🧱', unit:'แผ่น', tone:'emerald'},
   SONIC:     { name:'ท่อ Sonic',  icon:'🔵', unit:'',     tone:'violet' },
+  BARCUT:    { name:'เหล็กดัดสำเร็จ (ชุด)', icon:'🧰', unit:'ชุด', tone:'sky' },
   SERVICE:   { name:'ค่าขนส่ง/บริการ', icon:'🚚', unit:'', tone:'slate' }
 };
-const STOCK_CATS = ['REBAR','PLATE','SHEETPILE','SONIC'];
+const STOCK_CATS = ['REBAR','BARCUT','PLATE','SHEETPILE','SONIC'];
 // น้ำหนักเหล็กเส้นตาม มอก. (กก./ม.)
 const REBAR_W = { RB6:0.222, RB9:0.499, DB10:0.617, DB12:0.888, DB16:1.578, DB20:2.466, DB25:3.853, DB28:4.834, DB32:6.313, DB36:7.990, DB40:9.865 };
 const TYPE = {
@@ -420,7 +421,7 @@ function viewHome() {
           return J.length ? stat(w, 'งานรอเปิด PO', w ? 'text-red-600' : 'text-emerald-600', '#jobs') : stat(DB.locations.length, 'จุดงานในระบบ', 'text-violet-700', '#loc'); })()}
     </div>
     <h3 class="font-extrabold text-slate-700 mb-2">📦 คงเหลือในสโตร์</h3>
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">${stockKpi()}</div>
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">${stockKpi()}</div>
     <div class="grid lg:grid-cols-5 gap-4">
       <div class="lg:col-span-3"><h3 class="font-extrabold text-slate-700 mb-2">🧩 ระบบในโครงการ</h3>${mods}</div>
       <div class="lg:col-span-2"><h3 class="font-extrabold text-slate-700 mb-2">🕘 ล่าสุด</h3>
@@ -431,7 +432,7 @@ function viewHome() {
 
 function stockKpi() {
   const toneBg = { blue:'from-blue-50 to-white border-blue-200', amber:'from-amber-50 to-white border-amber-200',
-                   emerald:'from-emerald-50 to-white border-emerald-200', violet:'from-violet-50 to-white border-violet-200' };
+                   emerald:'from-emerald-50 to-white border-emerald-200', violet:'from-violet-50 to-white border-violet-200', sky:'from-sky-50 to-white border-sky-200' };
   return STOCK_CATS.map(c => {
     const its = itemsOf(c);
     const stockKg = its.reduce((s,i) => s + i.stock * i.kgPer, 0);
@@ -569,13 +570,29 @@ const diaOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/(DB|RB)\d+/
 const gradeOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/SD\d+|SR24/) || [''])[0];
 let JF = { q:'', wt:'', chip:'all' };
 
+const tplMode = name => ((DB.templates || []).find(t => t.template === name) || {}).mode === 'SET' ? 'SET' : 'BAR';
+const setKey = tpl => 'BARCUT|ชุดเหล็กดัด ' + tpl;
+const TRUCK_KG = 30000;
+
 function jobCalc() {
   const jobs = DB.jobs || [], boq = DB.boq || [];
   const perLoc = {}; jobs.forEach(j => perLoc[j.location] = (perLoc[j.location] || 0) + 1);
   const res = {};
   jobs.forEach(j => {
+    const mode = tplMode(j.template);
+    const lines = boq.filter(b => b.jobId === j.jobId);
+    const loc = DB.locations.find(l => l.code === j.location);
+    const base = { job:j, mode, loc, poMat: !!String(j.poMaterial||'').trim(), poLab: !!String(j.poLabor||'').trim() };
+    if (mode === 'SET') {
+      const tx = DB.tx.filter(t => t.jobId === j.jobId && t.category === 'BARCUT');
+      const sum = ty => tx.filter(t => t.type === ty).reduce((a,t) => a + n(t.pcs), 0);
+      const setKg = lines.reduce((a,b) => a + n(b.kg), 0), recv = sum('IN'), out = sum('OUT') - sum('RETURN');
+      res[j.jobId] = { ...base, lines, tx, setKg, recv, out, boqPcs:1, outPcs:out, boqKg:setKg, outKg:out * setKg,
+        pct: Math.min(100, out * 100), over: out > 1, sizes:[] };
+      return;
+    }
     const sizes = {};
-    boq.filter(b => b.jobId === j.jobId).forEach(b => {
+    lines.forEach(b => {
       const s = sizes[b.size] ??= { size:b.size, grade:b.grade, lengthM:n(b.lengthM)||12, pcs:0, kg:0, items:[], outPcs:0, outKg:0 };
       s.pcs += n(b.pcs); s.kg += n(b.kg); if (b.items) s.items.push(b.items);
     });
@@ -588,16 +605,125 @@ function jobCalc() {
     });
     const L = Object.values(sizes).sort((a,b) => n(b.size.slice(2)) - n(a.size.slice(2)));
     const bPcs = L.reduce((a,s) => a + s.pcs, 0), oPcs = L.reduce((a,s) => a + Math.min(s.outPcs, s.pcs || s.outPcs), 0);
-    res[j.jobId] = { job:j, sizes:L, tx, boqPcs:bPcs, boqKg:L.reduce((a,s) => a + s.kg, 0), outPcs:L.reduce((a,s) => a + s.outPcs, 0),
-      outKg:L.reduce((a,s) => a + s.outKg, 0), pct: bPcs ? Math.min(100, oPcs / bPcs * 100) : 0,
-      over: L.some(s => s.outPcs > s.pcs), poMat: !!String(j.poMaterial||'').trim(), poLab: !!String(j.poLabor||'').trim(),
-      loc: DB.locations.find(l => l.code === j.location) };
+    res[j.jobId] = { ...base, sizes:L, tx, boqPcs:bPcs, boqKg:L.reduce((a,s) => a + s.kg, 0), outPcs:L.reduce((a,s) => a + s.outPcs, 0),
+      outKg:L.reduce((a,s) => a + s.outKg, 0), pct: bPcs ? Math.min(100, oPcs / bPcs * 100) : 0, over: L.some(s => s.outPcs > s.pcs) };
   });
   return res;
 }
+function setSummary(J) {
+  const S = Object.values(J).filter(x => x.mode === 'SET');
+  const by = {};
+  S.forEach(x => {
+    const r = by[x.job.template] ??= { tpl:x.job.template, n:0, kg:0, po:0, recv:0, out:0, noPoKg:0 };
+    r.n++; r.kg += x.setKg; if (x.poMat) r.po++; else r.noPoKg += x.setKg; r.recv += Math.min(1, x.recv); r.out += Math.min(1, x.out);
+  });
+  const rows = Object.values(by).sort((a,b) => a.tpl.localeCompare(b.tpl, 'th', { numeric:true }));
+  const t = rows.reduce((a,r) => ({ n:a.n+r.n, kg:a.kg+r.kg, po:a.po+r.po, recv:a.recv+r.recv, out:a.out+r.out, noPoKg:a.noPoKg+r.noPoKg }), { n:0, kg:0, po:0, recv:0, out:0, noPoKg:0 });
+  return { rows, t };
+}
+function stepChips(x) {
+  const st = (ok, label, sub) => `<div class="rounded-lg px-2 py-1 ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-400'}"><div>${ok ? '✓' : '○'} ${label}</div>${sub ? `<div class="font-normal truncate">${sub}</div>` : ''}</div>`;
+  return `<div class="grid grid-cols-3 gap-1.5 mt-2 text-[11px] font-bold">
+    ${x.poMat ? st(true, 'PO ซื้อเหล็ก', esc(x.job.poMaterial)) : '<div class="rounded-lg px-2 py-1 bg-red-50 text-red-600">✗ ยังไม่เปิด PO ซื้อ</div>'}
+    ${st(x.recv >= 1, 'รับชุดเหล็ก', x.recv >= 1 ? 'รับแล้ว' : '')}
+    ${st(x.out >= 1, 'เบิกไปใช้', x.out >= 1 ? esc(x.job.contractor || 'เบิกแล้ว') : '')}</div>
+    <div class="mt-1.5 text-[11px] font-bold rounded-lg px-2 py-1 ${x.poLab ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${x.poLab ? '✓ PO จ้าง ผรม. · ' + esc([x.job.poLabor, x.job.contractor].filter(Boolean).join(' · ')) : '✗ ยังไม่เปิด PO จ้าง ผรม.'}</div>`;
+}
+function setTxForm(id, type) {
+  const x = jobCalc()[id]; if (!x) return;
+  const j = x.job, isIn = type === 'IN';
+  PHOTOS = [];
+  openModal(`<h3 class="text-lg font-extrabold text-slate-800 mb-1">${isIn ? '📥 รับชุดเหล็กเข้า' : '📤 เบิกชุดเหล็กไปใช้'}</h3>
+    <p class="text-sm text-slate-500 mb-3">📍 ${esc(j.location)} · ชุด ${esc(j.template)} · ${fmtKg(x.setKg)}/ชุด</p>
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="lbl">วันที่</label><input id="st-date" type="date" class="fld" value="${today()}"></div>
+      <div><label class="lbl">จำนวน (ชุด)</label><input id="st-n" type="number" class="fld text-right font-bold" value="1" min="1" step="1"></div>
+      <div><label class="lbl">เลขที่ PO</label><input id="st-po" class="fld" value="${esc((j.poMaterial || '').split(',')[0])}"></div>
+      <div><label class="lbl">${isIn ? 'เลขที่ใบส่งของ / DO' : 'เลขที่ใบเบิก'}</label><input id="st-doc" class="fld"></div>
+      ${isIn ? '' : `<div class="col-span-2"><label class="lbl">หน้างาน / ทีม / ผู้รับเหมา</label><input id="st-party" class="fld" list="dl-con2" value="${esc(j.contractor)}"><datalist id="dl-con2">${DB.contractors.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></div>`}
+      <div class="col-span-2"><label class="lbl">หมายเหตุ</label><input id="st-note" class="fld"></div>
+    </div>
+    <div class="mt-3">${photoBox(false)}</div>
+    <div class="flex gap-2 mt-4"><button class="btn btn-gh flex-1" onclick="openJob('${esc(id)}')">← กลับ</button>
+      <button class="btn ${isIn ? 'btn-grn' : 'btn-org'} btn-save flex-1" onclick="setTxSave('${esc(id)}','${type}')">บันทึก</button></div>`);
+  drawPhotos();
+}
+async function setTxSave(id, type) {
+  const x = jobCalc()[id], j = x.job, k = Math.max(1, Math.round(n($('#st-n').value)));
+  if (type === 'OUT' && x.recv - x.out < k && !confirm(`ฐานนี้รับชุดเหล็กแล้ว ${x.recv} ชุด เบิกไปแล้ว ${x.out} ชุด\nยืนยันเบิกต่อหรือไม่? (ระบบจะตรวจสต็อกรวมของชุดนี้อีกครั้ง)`)) return;
+  const payload = { type, date:$('#st-date').value, items:[{ itemKey:setKey(j.template), pcs:k, kgPer:x.setKg }], poNo:$('#st-po').value,
+    docNo:$('#st-doc').value, party: type === 'OUT' ? $('#st-party').value : '', location:j.location, jobId:id, note:$('#st-note').value, photos:PHOTOS };
+  closeModal();
+  const ok = await submit('saveTx', payload, type === 'IN' ? 'ยืนยันรับชุดเหล็ก' : 'ยืนยันเบิกชุดเหล็ก',
+    `📍 <b>${esc(j.location)}</b> · ชุด ${esc(j.template)} × <b>${k}</b> (${fmtKg(k * x.setKg)})<br>PO ${esc(payload.poNo) || '-'} · ${thDate(payload.date, true)}`);
+  if (ok) PHOTOS = [];
+}
+
+/* ---------- นำเข้าจาก Excel (หลาย Template / หลายงาน) ---------- */
+function openTplImport() {
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">📋 นำเข้า Template จาก Excel</h3><button onclick="openTplManager()" class="text-slate-400 text-sm">← กลับ</button></div>
+    <p class="text-xs text-slate-500 mb-1">1 บรรทัด = 1 Bar mark · คอลัมน์: <b>Template → ประเภทงาน → รูปแบบ (SET/BAR) → ขนาด → ชั้น → ยาว (ม.) → จำนวน → น้ำหนัก (กก.) → รายการ</b></p>
+    <textarea id="ti-txt" rows="8" class="fld font-mono text-xs" oninput="tiPreview()"></textarea>
+    <div id="ti-prev" class="text-xs mt-2"></div>
+    <button class="btn btn-pri btn-save w-full mt-3" onclick="tiSave()"><i data-lucide="upload" class="w-4 h-4"></i>นำเข้า Template ทั้งหมด</button>`, true);
+}
+function tiParse() {
+  const g = {};
+  $('#ti-txt').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => {
+    const p = l.split('\t');
+    if (p.length < 8) return;
+    const t = g[p[0].trim()] ??= { template:p[0].trim(), workType:(p[1]||'FOOTING').trim().toUpperCase(), mode:(p[2]||'').trim().toUpperCase() === 'SET' ? 'SET' : 'BAR', lines:[] };
+    t.lines.push({ size:p[3].toUpperCase().replace(/\s/g,''), grade:(p[4]||'').toUpperCase().replace(/\s/g,''), lengthM:n(p[5]), pcs:n(p[6]), kg:n(p[7]), items:(p[8]||'').trim() });
+  });
+  return Object.values(g);
+}
+function tiPreview() {
+  const G = tiParse();
+  $('#ti-prev').innerHTML = G.length ? `<table class="w-full"><tr class="text-slate-400 text-left"><th>Template</th><th>รูปแบบ</th><th class="text-right">Bar mark</th><th class="text-right">ชิ้น/ฐาน</th><th class="text-right">กก./ฐาน</th><th></th></tr>
+    ${G.map(t => `<tr class="border-t"><td class="font-bold">${esc(t.template)}</td><td>${t.mode === 'SET' ? 'ชุดดัดสำเร็จ' : 'เหล็กเส้น'}</td><td class="text-right">${t.lines.length}</td><td class="text-right">${fmt(t.lines.reduce((a,l)=>a+l.pcs,0))}</td><td class="text-right">${fmt(t.lines.reduce((a,l)=>a+l.kg,0),2)}</td>
+      <td class="text-right text-amber-600">${tplGroups().some(x => x.name === t.template) ? 'แทนที่ของเดิม' : 'ใหม่'}</td></tr>`).join('')}</table>` : '';
+}
+async function tiSave() {
+  const G = tiParse(); if (!G.length) return toast('ไม่พบข้อมูล (ต้องคั่นด้วย Tab จาก Excel)', 'err');
+  closeModal();
+  const ok = await submit('saveTemplate', { templates:G }, `ยืนยันนำเข้า ${G.length} Template`, G.map(t => `• ${esc(t.template)} (${t.lines.length} รายการ)`).join('<br>'), 'นำเข้า Template แล้ว ✅');
+  if (ok) openTplManager();
+}
+const STATUS_MAP = { 'แล้วเสร็จ':'เสร็จแล้ว', 'เสร็จ':'เสร็จแล้ว', 'เสร็จแล้ว':'เสร็จแล้ว', 'กำลังทำ':'กำลังทำ', 'รอทำ':'ยังไม่เริ่ม', 'ยังไม่เริ่ม':'ยังไม่เริ่ม' };
+function openJobImport() {
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">📋 นำเข้างานจาก Excel</h3><button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <p class="text-xs text-slate-500 mb-1">คอลัมน์: <b>จุดงาน → Template → สถานะ → PO ซื้อเหล็ก → PO จ้าง ผรม. → ผู้รับเหมา → รับแล้ว (ชุด) → เบิกแล้ว (ชุด)</b><br>งานที่มีอยู่แล้วจะอัปเดตเฉพาะช่องที่มีค่า · ยอดรับ/เบิกจะยกยอดเฉพาะส่วนที่ยังไม่มีในระบบ</p>
+    <div class="grid grid-cols-2 gap-3 mb-2"><div><label class="lbl">วันที่ยกยอด (สำหรับรับ/เบิกที่ไม่มีวันที่)</label><input id="ji-date" type="date" class="fld" value="${today()}"></div></div>
+    <textarea id="ji-txt" rows="8" class="fld font-mono text-xs" oninput="jiPreview()"></textarea>
+    <div id="ji-prev" class="text-xs mt-2"></div>
+    <button class="btn btn-pri btn-save w-full mt-3" onclick="jiSave()"><i data-lucide="upload" class="w-4 h-4"></i>นำเข้างานทั้งหมด</button>`, true);
+}
+function jiParse() {
+  return $('#ji-txt').value.split(/\r?\n/).map(l => l.replace(/\s+$/,'')).filter(l => l.trim()).map(l => {
+    const p = l.split('\t').map(x => x.trim());
+    return { location:p[0], template:p[1], status:STATUS_MAP[p[2]] || (p[2] ? p[2] : ''), poMaterial:p[3]||'', poLabor:p[4]||'', contractor:p[5]||'', recv:n(p[6]), issued:n(p[7]) };
+  }).filter(r => r.location && r.template);
+}
+function jiPreview() {
+  const R = jiParse(), T = new Set(tplGroups().map(t => t.name)), L = new Set(DB.locations.map(l => l.code));
+  const badT = R.filter(r => !T.has(r.template)), badL = R.filter(r => !L.has(r.location));
+  $('#ji-prev').innerHTML = R.length ? `<p>พบ <b>${R.length}</b> แถว · PO ซื้อเหล็ก ${R.filter(r => r.poMaterial).length} · รับแล้ว ${R.reduce((a,r)=>a+r.recv,0)} ชุด · เบิกแล้ว ${R.reduce((a,r)=>a+r.issued,0)} ชุด</p>
+    ${badT.length ? `<p class="text-red-600 font-bold">⛔ ไม่พบ Template: ${[...new Set(badT.map(r => r.template))].map(esc).join(', ')} — นำเข้า Template ก่อน</p>` : ''}
+    ${badL.length ? `<p class="text-amber-600">⚠ ไม่อยู่ในรายชื่อจุดงาน ${badL.length} จุด: ${badL.slice(0,10).map(r => esc(r.location)).join(', ')}${badL.length > 10 ? '…' : ''}</p>` : ''}` : '';
+}
+async function jiSave() {
+  const R = jiParse(); if (!R.length) return toast('ไม่พบข้อมูล', 'err');
+  const T = new Set(tplGroups().map(t => t.name));
+  if (R.some(r => !T.has(r.template))) return toast('มี Template ที่ยังไม่มีในระบบ — นำเข้า Template ก่อน', 'err');
+  const asOf = $('#ji-date').value || today();
+  closeModal();
+  await submit('importJobs', { rows:R, asOf }, `ยืนยันนำเข้า ${R.length} งาน`,
+    `${R.length} งาน · ${[...new Set(R.map(r => r.template))].map(esc).join(', ')}<br>ยกยอดรับ ${R.reduce((a,r)=>a+r.recv,0)} ชุด · เบิก ${R.reduce((a,r)=>a+r.issued,0)} ชุด`, 'นำเข้างานเรียบร้อย ✅');
+}
+
 function rebarDemand(J) {
   const d = {};
-  Object.values(J).forEach(x => x.sizes.forEach(s => {
+  Object.values(J).filter(x => x.mode !== 'SET').forEach(x => x.sizes.forEach(s => {
     const r = d[s.size] ??= { size:s.size, boq:0, out:0, need:0, stock:0, pend:0 };
     r.boq += s.pcs; r.out += s.outPcs; r.need += Math.max(0, s.pcs - s.outPcs);
   }));
@@ -612,12 +738,13 @@ function viewJobs() {
       <div class="text-5xl mb-2">🏗️</div><h3 class="text-lg font-extrabold text-slate-800">ยังไม่มีงานโครงสร้าง</h3>
       <p class="text-sm text-slate-500 mt-1 mb-4">ขั้นตอน: ① สร้าง Template BOQ (เช่น Footing VP3) → ② สร้างงานให้จุดงานที่ใช้แบบนั้น → ③ ติดตาม PO และการจ่ายเหล็ก</p>
       ${isAdmin() ? `<div class="flex flex-wrap gap-2 justify-center"><button class="btn btn-pri" onclick="openTplManager()"><i data-lucide="layers" class="w-4 h-4"></i>① จัดการ Template BOQ</button>
-        <button class="btn btn-gh" onclick="openCreateJobs()" ${DB.templates.length ? '' : 'disabled'}><i data-lucide="plus" class="w-4 h-4"></i>② สร้างงาน</button></div>` : '<p class="text-sm text-amber-700">ให้ผู้ดูแลระบบ (admin) สร้าง Template และงานก่อน</p>'}</div>`;
+        <button class="btn btn-gh" onclick="openCreateJobs()" ${DB.templates.length ? '' : 'disabled'}><i data-lucide="plus" class="w-4 h-4"></i>② สร้างงาน</button>
+        <button class="btn btn-gh" onclick="openJobImport()" ${DB.templates.length ? '' : 'disabled'}><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>② นำเข้างานจาก Excel</button></div>` : '<p class="text-sm text-amber-700">ให้ผู้ดูแลระบบ (admin) สร้าง Template และงานก่อน</p>'}</div>`;
     return;
   }
   const noMat = all.filter(x => !x.poMat).length, noLab = all.filter(x => !x.poLab).length;
-  const totB = all.reduce((a,x) => a + x.boqPcs, 0), totO = all.reduce((a,x) => a + Math.min(x.outPcs, x.boqPcs), 0);
-  const dem = rebarDemand(J);
+  const doneN = all.filter(x => x.pct >= 100).length;
+  const dem = rebarDemand(J), SS = setSummary(J);
   const chips = [['all','ทั้งหมด',all.length],['nomat','ยังไม่เปิด PO ซื้อเหล็ก',noMat],['nolab','ยังไม่เปิด PO จ้าง ผรม.',noLab],
     ['ยังไม่เริ่ม','ยังไม่เริ่ม'],['กำลังทำ','กำลังทำ'],['เสร็จแล้ว','เสร็จแล้ว']]
     .map(([k,l,c]) => `<button onclick="JF.chip='${k}';viewJobs();icons()" class="px-3 py-1.5 rounded-full text-sm font-bold whitespace-nowrap border ${JF.chip===k ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-slate-600 border-slate-200'}">${l}${c !== undefined ? ` <span class="opacity-70">${c}</span>` : ''}</button>`).join('');
@@ -627,6 +754,12 @@ function viewJobs() {
     .sort((a,b) => a.job.location.localeCompare(b.job.location, 'th', { numeric:true }) || Object.keys(WORK_TYPES).indexOf(a.job.workType) - Object.keys(WORK_TYPES).indexOf(b.job.workType));
   const card = x => {
     const j = x.job;
+    if (x.mode === 'SET') return `<div class="lift card p-3 cursor-pointer" onclick="openJob('${esc(j.jobId)}')">
+      <div class="flex items-start gap-2"><div class="flex-1 min-w-0">
+        <div class="font-extrabold text-slate-800 text-lg leading-tight">${esc(j.location)} <span class="text-xs font-bold text-slate-500">${esc(WORK_TYPES[j.workType] || j.workType)}</span></div>
+        <div class="text-[11px] text-slate-400 truncate">${esc([x.loc?.zone, '🧰 ' + j.template, fmtKg(x.setKg)].filter(Boolean).join(' · '))}</div></div>
+        <span class="badge ${JOB_STATUS[j.status] || JOB_STATUS['ยังไม่เริ่ม']}">${esc(j.status || 'ยังไม่เริ่ม')}</span></div>
+      ${stepChips(x)}</div>`;
     return `<div class="lift card p-3 cursor-pointer" onclick="openJob('${esc(j.jobId)}')">
       <div class="flex items-start gap-2"><div class="flex-1 min-w-0">
         <div class="font-extrabold text-slate-800 text-lg leading-tight">${esc(j.location)} <span class="text-xs font-bold text-slate-500">${esc(WORK_TYPES[j.workType] || j.workType)}</span></div>
@@ -645,17 +778,26 @@ function viewJobs() {
       <div class="card p-3"><div class="text-2xl font-extrabold text-slate-800">${all.length}</div><div class="text-xs text-slate-500 font-semibold">งานทั้งหมด</div></div>
       <button class="card p-3 text-left lift" onclick="JF.chip='nomat';viewJobs();icons()"><div class="text-2xl font-extrabold ${noMat ? 'text-red-600' : 'text-emerald-600'}">${noMat}</div><div class="text-xs text-slate-500 font-semibold">ยังไม่เปิด PO ซื้อเหล็ก</div></button>
       <button class="card p-3 text-left lift" onclick="JF.chip='nolab';viewJobs();icons()"><div class="text-2xl font-extrabold ${noLab ? 'text-red-600' : 'text-emerald-600'}">${noLab}</div><div class="text-xs text-slate-500 font-semibold">ยังไม่เปิด PO จ้าง ผรม.</div></button>
-      <div class="card p-3"><div class="text-2xl font-extrabold text-blue-700">${fmt(totB ? totO/totB*100 : 0)}%</div><div class="text-xs text-slate-500 font-semibold">จ่ายเหล็กแล้ว (${fmt(totO)}/${fmt(totB)} เส้น)</div></div>
+      <div class="card p-3"><div class="text-2xl font-extrabold text-blue-700">${doneN}<span class="text-base text-slate-400">/${all.length}</span></div><div class="text-xs text-slate-500 font-semibold">งานที่เบิกเหล็กครบแล้ว</div></div>
     </div>
-    <details class="card p-4 mb-4" ${dem.some(r => r.short) ? 'open' : ''}><summary class="font-extrabold text-slate-800 cursor-pointer">📊 ความต้องการเหล็ก (ทุกงาน) ${dem.some(r => r.short) ? '<span class="badge bg-red-100 text-red-700 ml-1">ต้องสั่งเพิ่ม</span>' : ''}</summary>
+    ${SS.rows.length ? `<div class="card p-4 mb-4"><div class="flex flex-wrap items-baseline gap-x-3 mb-2"><h3 class="font-extrabold text-slate-800">🧰 เหล็กดัดสำเร็จ (ชุดต่อฐาน)</h3>
+        <span class="text-sm text-slate-500">${SS.t.n} ฐาน · ${fmtKg(SS.t.kg)}</span></div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3 text-center">
+        <div class="bg-slate-50 rounded-xl p-2"><div class="text-xl font-extrabold text-emerald-700">${SS.t.po}</div><div class="text-[11px] text-slate-500">เปิด PO แล้ว (ฐาน)</div></div>
+        <div class="bg-red-50 rounded-xl p-2"><div class="text-xl font-extrabold text-red-600">${SS.t.n - SS.t.po}</div><div class="text-[11px] text-slate-500">ต้องเปิด PO อีก · ${fmtKg(SS.t.noPoKg)} ≈ ${Math.ceil(SS.t.noPoKg / TRUCK_KG)} เที่ยว</div></div>
+        <div class="bg-slate-50 rounded-xl p-2"><div class="text-xl font-extrabold text-blue-700">${SS.t.recv}</div><div class="text-[11px] text-slate-500">รับชุดเหล็กแล้ว · ค้างรับ ${SS.t.po - SS.t.recv}</div></div>
+        <div class="bg-slate-50 rounded-xl p-2"><div class="text-xl font-extrabold text-orange-600">${SS.t.out}</div><div class="text-[11px] text-slate-500">เบิกไปใช้แล้ว · อยู่ในสโตร์ ${SS.t.recv - SS.t.out}</div></div></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[520px]"><thead><tr class="text-[11px] text-slate-500 text-right"><th class="text-left">ชุด (Template)</th><th>ฐาน</th><th>กก./ฐาน</th><th>เปิด PO</th><th>รับแล้ว</th><th>เบิกแล้ว</th><th>ต้องเปิด PO (ตัน)</th></tr></thead>
+      <tbody>${SS.rows.map(r => `<tr class="border-t border-slate-100 text-right"><td class="text-left py-1.5 font-bold">${esc(r.tpl)}</td><td>${r.n}</td><td>${fmt(r.kg / r.n, 1)}</td><td class="text-emerald-700">${r.po}</td><td class="text-blue-700">${r.recv}</td><td class="text-orange-600">${r.out}</td><td class="font-bold ${r.noPoKg ? 'text-red-600' : 'text-emerald-600'}">${r.noPoKg ? fmt(r.noPoKg / 1000, 2) : '✓'}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${dem.length ? `<details class="card p-4 mb-4" ${dem.some(r => r.short) ? 'open' : ''}><summary class="font-extrabold text-slate-800 cursor-pointer">📊 ความต้องการเหล็ก (ทุกงาน) ${dem.some(r => r.short) ? '<span class="badge bg-red-100 text-red-700 ml-1">ต้องสั่งเพิ่ม</span>' : ''}</summary>
       <div class="overflow-x-auto mt-2"><table class="w-full text-sm min-w-[560px]"><thead><tr class="text-[11px] text-slate-500 text-right"><th class="text-left">ขนาด</th><th>BOQ (เส้น)</th><th>จ่ายแล้ว</th><th>ต้องใช้อีก</th><th>คงเหลือสโตร์</th><th>ค้างส่ง PO</th><th>ต้องสั่งเพิ่ม</th></tr></thead>
       <tbody>${dem.map(r => `<tr class="border-t border-slate-100 text-right"><td class="text-left py-1.5 font-bold">🔩 ${r.size}</td><td>${fmt(r.boq)}</td><td class="text-orange-700">${fmt(r.out)}</td><td class="font-bold">${fmt(r.need)}</td><td class="text-blue-700">${fmt(r.stock)}</td><td class="text-amber-700">${fmt(r.pend)}</td>
         <td class="font-extrabold ${r.short ? 'text-red-600' : 'text-emerald-600'}">${r.short ? fmt(r.short) + ' เส้น' : '✓ พอ'}</td></tr>`).join('')}</tbody></table></div>
-      <p class="text-[11px] text-slate-400 mt-1">ต้องสั่งเพิ่ม = ต้องใช้อีก − คงเหลือในสโตร์ − ค้างส่งตาม PO (นับเป็นเส้นตามขนาด)</p></details>
+      <p class="text-[11px] text-slate-400 mt-1">ต้องสั่งเพิ่ม = ต้องใช้อีก − คงเหลือในสโตร์ − ค้างส่งตาม PO (นับเป็นเส้นตามขนาด)</p></details>` : ''}
     <div class="flex flex-wrap items-center gap-2 mb-3">
       <input class="fld max-w-[200px] py-1.5 text-sm" placeholder="ค้นหา จุดงาน / PO / ผรม." value="${esc(JF.q)}" onchange="JF.q=this.value;viewJobs();icons()">
       <select class="fld max-w-[180px] py-1.5 text-sm" onchange="JF.wt=this.value;viewJobs();icons()"><option value="">ทุกประเภทงาน</option>${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${JF.wt===k?'selected':''}>${v}</option>`).join('')}</select>
-      ${isAdmin() ? `<div class="ml-auto flex gap-2"><button class="btn btn-gh text-sm py-1.5" onclick="openTplManager()"><i data-lucide="layers" class="w-4 h-4"></i>Template BOQ</button>
+      ${isAdmin() ? `<div class="ml-auto flex flex-wrap gap-2"><button class="btn btn-gh text-sm py-1.5" onclick="openJobImport()"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>นำเข้าจาก Excel</button><button class="btn btn-gh text-sm py-1.5" onclick="openTplManager()"><i data-lucide="layers" class="w-4 h-4"></i>Template BOQ</button>
         <button class="btn btn-pri text-sm py-1.5" onclick="openCreateJobs()"><i data-lucide="plus" class="w-4 h-4"></i>สร้างงาน</button></div>` : ''}
     </div>
     <div class="flex gap-2 overflow-x-auto scrollbar-hide mb-3">${chips}</div>
@@ -665,6 +807,7 @@ function viewJobs() {
 function openJob(id) {
   const x = jobCalc()[id]; if (!x) return;
   const j = x.job;
+  const isSet = x.mode === 'SET';
   const rebarPO = DB.po.filter(p => D.poStat[p.poNo]?.lines.some(l => l.category === 'REBAR')).map(p => p.poNo);
   const rows = x.sizes.map(s => {
     const pct = s.pcs ? Math.min(100, s.outPcs / s.pcs * 100) : 100, over = s.outPcs > s.pcs;
@@ -678,9 +821,18 @@ function openJob(id) {
       <p class="text-xs text-slate-500">${esc([x.loc?.name, x.loc?.zone, 'Template: ' + j.template].filter(Boolean).join(' · '))}</p></div>
       <button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
     <div class="grid md:grid-cols-2 gap-4">
-      <div><h4 class="font-bold text-slate-700 text-sm mb-1">BOQ เหล็ก เทียบกับที่จ่ายแล้ว</h4><div class="bg-slate-50 rounded-xl px-3 py-1">${rows || '<p class="text-sm text-slate-400 py-2">ไม่มี BOQ</p>'}</div>
-        <button class="btn btn-org w-full mt-3" onclick="issueForJob('${esc(j.jobId)}')"><i data-lucide="package-minus" class="w-4 h-4"></i>จ่ายเหล็กให้งานนี้</button>
-        <h4 class="font-bold text-slate-700 text-sm mt-4 mb-1">ประวัติจ่าย (${x.tx.length})</h4>
+      <div>${isSet ? `<h4 class="font-bold text-slate-700 text-sm mb-1">🧰 ชุดเหล็กดัดสำเร็จ ${esc(j.template)} · ${fmtKg(x.setKg)}/ฐาน</h4>
+        ${stepChips(x)}
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <button class="btn btn-grn" onclick="setTxForm('${esc(j.jobId)}','IN')"><i data-lucide="package-plus" class="w-4 h-4"></i>รับชุดเหล็กเข้า</button>
+          <button class="btn btn-org" onclick="setTxForm('${esc(j.jobId)}','OUT')" ${x.recv - x.out > 0 ? '' : 'title="ยังไม่ได้รับชุดเหล็กของฐานนี้"'}><i data-lucide="package-minus" class="w-4 h-4"></i>เบิกชุดเหล็ก</button></div>
+        <p class="text-[11px] text-slate-500 mt-1">รับแล้ว ${x.recv} ชุด · เบิกแล้ว ${x.out} ชุด</p>
+        <details class="mt-3"><summary class="text-sm font-bold text-slate-700 cursor-pointer">รายการ Bar mark (${x.lines.length})</summary>
+        <table class="w-full text-xs mt-1"><tr class="text-slate-400 text-right"><th class="text-left">Bar mark</th><th>ขนาด</th><th>ยาวตัด</th><th>ชิ้น</th><th>กก.</th></tr>
+        ${x.lines.map(b => `<tr class="border-t border-slate-100 text-right"><td class="text-left py-1">${esc(b.items)}</td><td>${esc(b.size)} ${esc(b.grade)}</td><td>${fmt(b.lengthM,2)} ม.</td><td class="font-bold">${fmt(b.pcs)}</td><td>${fmt(b.kg,1)}</td></tr>`).join('')}</table></details>`
+      : `<h4 class="font-bold text-slate-700 text-sm mb-1">BOQ เหล็ก เทียบกับที่จ่ายแล้ว</h4><div class="bg-slate-50 rounded-xl px-3 py-1">${rows || '<p class="text-sm text-slate-400 py-2">ไม่มี BOQ</p>'}</div>
+        <button class="btn btn-org w-full mt-3" onclick="issueForJob('${esc(j.jobId)}')"><i data-lucide="package-minus" class="w-4 h-4"></i>จ่ายเหล็กให้งานนี้</button>`}
+        <h4 class="font-bold text-slate-700 text-sm mt-4 mb-1">ประวัติ${isSet ? 'รับ/เบิก' : 'จ่าย'} (${x.tx.length})</h4>
         <div class="max-h-48 overflow-auto">${x.tx.slice().sort((a,b) => b.date.localeCompare(a.date)).map(t => txLine(t, true)).join('') || '<p class="text-sm text-slate-400">ยังไม่มี</p>'}</div></div>
       <div class="space-y-3">
         <div><label class="lbl">PO สั่งซื้อเหล็ก <span class="font-normal text-slate-400">(หลายใบคั่นด้วย ,)</span></label>
@@ -737,9 +889,10 @@ function openTplManager() {
     <p class="text-xs text-slate-500 mb-3">Template คือ BOQ เหล็กของแบบมาตรฐาน 1 ชุด (เช่น Footing VP3) ใช้สร้างงานให้หลายจุดงานพร้อมกัน</p>
     <div class="space-y-2 mb-4">${G.map(t => `<div class="border border-slate-200 rounded-xl p-3"><div class="flex items-center gap-2"><b class="flex-1">${esc(t.name)}</b><span class="badge bg-slate-100 text-slate-600">${esc(WORK_TYPES[t.workType] || t.workType)}</span>
         <button class="text-blue-600 text-sm font-bold" onclick="tplForm('${esc(t.name)}')">แก้ไข</button></div>
-      <div class="text-xs text-slate-600 mt-1">${t.lines.map(l => `${esc(l.size)} ${esc(l.grade)} <b>${fmt(l.pcs)}</b> เส้น (${fmt(l.kg,1)} กก.)`).join(' · ')}</div>
+      <div class="text-xs text-slate-600 mt-1">${tplMode(t.name) === 'SET' ? `🧰 ชุดดัดสำเร็จ · ${t.lines.length} Bar mark · ${fmt(t.lines.reduce((a,l) => a + n(l.pcs), 0))} ชิ้น/ฐาน` : t.lines.map(l => `${esc(l.size)} ${esc(l.grade)} <b>${fmt(l.pcs)}</b> เส้น (${fmt(l.kg,1)} กก.)`).join(' · ')}</div>
       <div class="text-[11px] text-slate-400">รวม ${fmtKg(t.lines.reduce((a,l) => a + n(l.kg), 0))} · ใช้ใน ${(DB.jobs||[]).filter(j => j.template === t.name).length} งาน</div></div>`).join('') || '<p class="text-sm text-slate-400">ยังไม่มี Template</p>'}</div>
-    <button class="btn btn-pri w-full" onclick="tplForm()"><i data-lucide="plus" class="w-4 h-4"></i>สร้าง Template ใหม่</button>`, true);
+    <div class="grid grid-cols-2 gap-2"><button class="btn btn-pri" onclick="tplForm()"><i data-lucide="plus" class="w-4 h-4"></i>สร้าง Template ใหม่</button>
+      <button class="btn btn-gh" onclick="openTplImport()"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>นำเข้าจาก Excel (หลายชุด)</button></div>`, true);
 }
 function tplForm(name) {
   const t = name ? tplGroups().find(x => x.name === name) : null;
@@ -747,7 +900,8 @@ function tplForm(name) {
   openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">${t ? '✏️ แก้ไข' : '➕ สร้าง'} Template</h3><button onclick="openTplManager()" class="text-slate-400 text-sm">← กลับ</button></div>
     <div class="grid grid-cols-2 gap-3 mb-3">
       <div><label class="lbl">ชื่อ Template *</label><input id="tp-name" class="fld" value="${esc(t?.name || '')}" placeholder="Footing VP3" ${t ? 'readonly' : ''}></div>
-      <div><label class="lbl">ประเภทงาน</label><select id="tp-wt" class="fld">${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${t?.workType===k?'selected':''}>${v}</option>`).join('')}</select></div></div>
+      <div><label class="lbl">ประเภทงาน</label><select id="tp-wt" class="fld">${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${t?.workType===k?'selected':''}>${v}</option>`).join('')}</select></div>
+      <div class="col-span-2"><label class="lbl">รูปแบบเหล็ก</label><select id="tp-mode" class="fld"><option value="BAR">เหล็กเส้น 12 ม. ตัดเองที่หน้างาน (นับจ่ายเป็นเส้นตามขนาด)</option><option value="SET" ${t && tplMode(t.name)==='SET' ? 'selected' : ''}>เหล็กดัดสำเร็จจากโรงงาน (รับ/เบิกเป็นชุดต่อฐาน)</option></select></div></div>
     <label class="lbl">รายการเหล็ก — วางจาก Excel (1 บรรทัด = 1 ขนาด)</label>
     <p class="text-[11px] text-slate-500 mb-1">ลำดับคอลัมน์: <b>ขนาด → ชั้นคุณภาพ → ความยาวเส้น (ม.) → จำนวนเส้น → น้ำหนัก (กก.) → รายการ (ไม่บังคับ)</b></p>
     <textarea id="tp-lines" rows="6" class="fld font-mono text-xs" placeholder="DB32\tSD50\t12\t125\t6180.43\tF1,F2,F3" oninput="tplPreview()">${esc(text)}</textarea>
@@ -772,9 +926,9 @@ async function tplSave() {
   const name = $('#tp-name').value.trim(), lines = parseLines($('#tp-lines').value).filter(l => /^(DB|RB)\d+$/.test(l.size) && l.pcs > 0);
   if (!name) return toast('กรุณาใส่ชื่อ Template', 'err');
   if (!lines.length) return toast('ยังไม่มีรายการเหล็กที่ถูกต้อง', 'err');
-  const wt = $('#tp-wt').value;
+  const wt = $('#tp-wt').value, mode = $('#tp-mode').value;
   closeModal();
-  const ok = await submit('saveTemplate', { template:name, workType:wt, lines }, 'ยืนยันบันทึก Template',
+  const ok = await submit('saveTemplate', { template:name, workType:wt, mode, lines }, 'ยืนยันบันทึก Template',
     `<b>${esc(name)}</b> · ${esc(WORK_TYPES[wt])}<br>` + lines.map(l => `• ${l.size} ${l.grade} ${fmt(l.pcs)} เส้น`).join('<br>'), 'บันทึก Template แล้ว ✅');
   if (ok) openTplManager();
 }
@@ -963,7 +1117,7 @@ function viewStock() {
   }).join('') : '<p class="text-sm text-slate-400">ไม่มี PO ค้างส่ง 🎉</p>';
 
   $('#view').innerHTML = `
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">${stockKpi()}</div>
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-4">${stockKpi()}</div>
     <div class="grid lg:grid-cols-3 gap-4">
       <div class="lg:col-span-2">${sections || emptyState('ยังไม่มีข้อมูลวัสดุ', 'เริ่มจากเพิ่มใบสั่งซื้อ (PO) ก่อน', "switchTab('po');setTimeout(openPOForm,50)", 'เพิ่ม PO แรก')}</div>
       <div class="space-y-4">
