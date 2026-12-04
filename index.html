@@ -155,7 +155,7 @@ const TH_M = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','ม�
 const CACHE_KEY = 'rdl_p03_material_cache_v1', NAME_KEY = 'rdl_p03_recorder';
 
 /* ===================== STATE ===================== */
-let DB = { po:[], lines:[], tx:[], users:[], locations:[], contractors:[], machines:[], modules:[] };
+let DB = { po:[], lines:[], tx:[], users:[], locations:[], contractors:[], machines:[], modules:[], jobs:[], boq:[], templates:[] };
 let D = null;            // derived
 let busy = false;
 
@@ -299,13 +299,14 @@ const PAGES = {
   po:     { t:'ใบสั่งซื้อ (PO)', s:'จุดตั้งต้นของการรับของ', icon:'file-text', fn:() => viewPO() },
   hist:   { t:'ประวัติการเคลื่อนไหว', s:'ค้นหา กรอง และ Export', icon:'history', fn:() => viewHist() },
   daily:  { t:'สรุปส่ง LINE', s:'การ์ดสรุปรายวันพร้อมแคป', icon:'send', fn:() => viewDaily() },
+  jobs:   { t:'งานโครงสร้าง / BOQ เหล็ก', s:'BOQ · PO ซื้อเหล็ก · PO จ้าง ผรม. · การจ่ายเหล็ก', icon:'layers', fn:() => viewJobs() },
   loc:    { t:'รายงานตามจุดงาน', s:'วัสดุที่ใช้ไปในแต่ละ Pier / ฐานราก', icon:'map-pin', fn:() => viewLoc() },
   master: { t:'ข้อมูลหลัก', s:'จุดงาน · ผู้รับเหมา · เครื่องจักร · ลิงก์ระบบ', icon:'database', fn:() => viewMaster() }
 };
 const NAV = [
   { g:'', items:['home'] },
   { g:'วัสดุ / คลัง', items:['stock','in','out','po','hist','daily'] },
-  { g:'โครงการ', items:['loc'] },
+  { g:'โครงการ', items:['jobs','loc'] },
   { g:'ตั้งค่า', items:['master'] }
 ];
 const FORM_ROUTES = ['in','out','master'];
@@ -415,7 +416,8 @@ function viewHome() {
       ${stat(todayTx.length, 'รายการวันนี้', 'text-blue-700', '#hist')}
       ${stat(openPO.length, 'PO ค้างส่ง', openPO.length ? 'text-amber-600' : 'text-slate-400', '#po')}
       ${stat(stockItems, 'ชนิดวัสดุในคลัง', 'text-emerald-700', '#stock')}
-      ${stat(DB.locations.length, 'จุดงานในระบบ', 'text-violet-700', '#loc')}
+      ${(() => { const J = Object.values(jobCalc()); const w = J.filter(x => !x.poMat || !x.poLab).length;
+          return J.length ? stat(w, 'งานรอเปิด PO', w ? 'text-red-600' : 'text-emerald-600', '#jobs') : stat(DB.locations.length, 'จุดงานในระบบ', 'text-violet-700', '#loc'); })()}
     </div>
     <h3 class="font-extrabold text-slate-700 mb-2">📦 คงเหลือในสโตร์</h3>
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">${stockKpi()}</div>
@@ -559,6 +561,275 @@ async function masterHide(key) {
   if (!confirm(`ซ่อน "${key}" ออกจากรายการ?\n(ข้อมูลเก่าที่อ้างถึงยังอยู่ครบ แก้กลับได้ในชีต โดยใส่ active = 1)`)) return;
   await masterSave([{ [MASTER[MTAB].key]:key, active:'0' }], 'ยืนยันซ่อนรายการ', 'ซ่อนแล้ว');
 }
+
+/* ===================== งานโครงสร้าง + BOQ เหล็ก ===================== */
+const WORK_TYPES = { FOOTING:'ฐานราก (Footing)', COLUMN:'เสา (Column)', CROSSBEAM:'คานขวาง (Cross Beam)', BOREDPILE:'เข็มเจาะ (Bored Pile)', OTHER:'อื่นๆ' };
+const JOB_STATUS = { 'ยังไม่เริ่ม':'bg-slate-100 text-slate-600', 'กำลังทำ':'bg-blue-100 text-blue-700', 'เสร็จแล้ว':'bg-emerald-100 text-emerald-700' };
+const diaOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/(DB|RB)\d+/) || [''])[0];
+const gradeOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/SD\d+|SR24/) || [''])[0];
+let JF = { q:'', wt:'', chip:'all' };
+
+function jobCalc() {
+  const jobs = DB.jobs || [], boq = DB.boq || [];
+  const perLoc = {}; jobs.forEach(j => perLoc[j.location] = (perLoc[j.location] || 0) + 1);
+  const res = {};
+  jobs.forEach(j => {
+    const sizes = {};
+    boq.filter(b => b.jobId === j.jobId).forEach(b => {
+      const s = sizes[b.size] ??= { size:b.size, grade:b.grade, lengthM:n(b.lengthM)||12, pcs:0, kg:0, items:[], outPcs:0, outKg:0 };
+      s.pcs += n(b.pcs); s.kg += n(b.kg); if (b.items) s.items.push(b.items);
+    });
+    const tx = DB.tx.filter(t => t.category === 'REBAR' && (t.type === 'OUT' || t.type === 'RETURN') &&
+      (t.jobId ? t.jobId === j.jobId : (t.location === j.location && perLoc[j.location] === 1)));
+    tx.forEach(t => {
+      const d = diaOf(t.spec), sign = t.type === 'OUT' ? 1 : -1;
+      const s = sizes[d] ??= { size:d, grade:gradeOf(t.spec), lengthM:12, pcs:0, kg:0, items:[], outPcs:0, outKg:0, extra:true };
+      s.outPcs += sign * n(t.pcs); s.outKg += sign * n(t.kg);
+    });
+    const L = Object.values(sizes).sort((a,b) => n(b.size.slice(2)) - n(a.size.slice(2)));
+    const bPcs = L.reduce((a,s) => a + s.pcs, 0), oPcs = L.reduce((a,s) => a + Math.min(s.outPcs, s.pcs || s.outPcs), 0);
+    res[j.jobId] = { job:j, sizes:L, tx, boqPcs:bPcs, boqKg:L.reduce((a,s) => a + s.kg, 0), outPcs:L.reduce((a,s) => a + s.outPcs, 0),
+      outKg:L.reduce((a,s) => a + s.outKg, 0), pct: bPcs ? Math.min(100, oPcs / bPcs * 100) : 0,
+      over: L.some(s => s.outPcs > s.pcs), poMat: !!String(j.poMaterial||'').trim(), poLab: !!String(j.poLabor||'').trim(),
+      loc: DB.locations.find(l => l.code === j.location) };
+  });
+  return res;
+}
+function rebarDemand(J) {
+  const d = {};
+  Object.values(J).forEach(x => x.sizes.forEach(s => {
+    const r = d[s.size] ??= { size:s.size, boq:0, out:0, need:0, stock:0, pend:0 };
+    r.boq += s.pcs; r.out += s.outPcs; r.need += Math.max(0, s.pcs - s.outPcs);
+  }));
+  itemsOf('REBAR').forEach(i => { const r = d[diaOf(i.spec)]; if (r) { r.stock += i.stock; r.pend += i.pending; } });
+  return Object.values(d).map(r => ({ ...r, short: Math.max(0, r.need - r.stock - r.pend) })).sort((a,b) => n(b.size.slice(2)) - n(a.size.slice(2)));
+}
+
+function viewJobs() {
+  const J = jobCalc(), all = Object.values(J);
+  if (!all.length) {
+    $('#view').innerHTML = `<div class="card p-6 text-center max-w-xl mx-auto">
+      <div class="text-5xl mb-2">🏗️</div><h3 class="text-lg font-extrabold text-slate-800">ยังไม่มีงานโครงสร้าง</h3>
+      <p class="text-sm text-slate-500 mt-1 mb-4">ขั้นตอน: ① สร้าง Template BOQ (เช่น Footing VP3) → ② สร้างงานให้จุดงานที่ใช้แบบนั้น → ③ ติดตาม PO และการจ่ายเหล็ก</p>
+      ${isAdmin() ? `<div class="flex flex-wrap gap-2 justify-center"><button class="btn btn-pri" onclick="openTplManager()"><i data-lucide="layers" class="w-4 h-4"></i>① จัดการ Template BOQ</button>
+        <button class="btn btn-gh" onclick="openCreateJobs()" ${DB.templates.length ? '' : 'disabled'}><i data-lucide="plus" class="w-4 h-4"></i>② สร้างงาน</button></div>` : '<p class="text-sm text-amber-700">ให้ผู้ดูแลระบบ (admin) สร้าง Template และงานก่อน</p>'}</div>`;
+    return;
+  }
+  const noMat = all.filter(x => !x.poMat).length, noLab = all.filter(x => !x.poLab).length;
+  const totB = all.reduce((a,x) => a + x.boqPcs, 0), totO = all.reduce((a,x) => a + Math.min(x.outPcs, x.boqPcs), 0);
+  const dem = rebarDemand(J);
+  const chips = [['all','ทั้งหมด',all.length],['nomat','ยังไม่เปิด PO ซื้อเหล็ก',noMat],['nolab','ยังไม่เปิด PO จ้าง ผรม.',noLab],
+    ['ยังไม่เริ่ม','ยังไม่เริ่ม'],['กำลังทำ','กำลังทำ'],['เสร็จแล้ว','เสร็จแล้ว']]
+    .map(([k,l,c]) => `<button onclick="JF.chip='${k}';viewJobs();icons()" class="px-3 py-1.5 rounded-full text-sm font-bold whitespace-nowrap border ${JF.chip===k ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-slate-600 border-slate-200'}">${l}${c !== undefined ? ` <span class="opacity-70">${c}</span>` : ''}</button>`).join('');
+  const list = all.filter(x => (!JF.wt || x.job.workType === JF.wt)
+      && (JF.chip === 'all' || (JF.chip === 'nomat' && !x.poMat) || (JF.chip === 'nolab' && !x.poLab) || x.job.status === JF.chip)
+      && (!JF.q || [x.job.location, x.job.contractor, x.job.poMaterial, x.job.poLabor, x.job.template, x.loc?.zone].join(' ').toLowerCase().includes(JF.q.toLowerCase())))
+    .sort((a,b) => a.job.location.localeCompare(b.job.location, 'th', { numeric:true }) || Object.keys(WORK_TYPES).indexOf(a.job.workType) - Object.keys(WORK_TYPES).indexOf(b.job.workType));
+  const card = x => {
+    const j = x.job;
+    return `<div class="lift card p-3 cursor-pointer" onclick="openJob('${esc(j.jobId)}')">
+      <div class="flex items-start gap-2"><div class="flex-1 min-w-0">
+        <div class="font-extrabold text-slate-800 text-lg leading-tight">${esc(j.location)} <span class="text-xs font-bold text-slate-500">${esc(WORK_TYPES[j.workType] || j.workType)}</span></div>
+        <div class="text-[11px] text-slate-400 truncate">${esc([x.loc?.zone, j.template].filter(Boolean).join(' · '))}</div></div>
+        <span class="badge ${JOB_STATUS[j.status] || JOB_STATUS['ยังไม่เริ่ม']}">${esc(j.status || 'ยังไม่เริ่ม')}</span></div>
+      <div class="mt-2 flex items-center gap-2 text-xs"><div class="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${x.over ? 'bg-red-500' : x.pct >= 100 ? 'bg-emerald-500' : 'bg-blue-500'}" style="width:${x.pct}%"></div></div>
+        <span class="font-bold ${x.over ? 'text-red-600' : 'text-slate-700'}">จ่ายเหล็ก ${fmt(x.pct)}%</span></div>
+      <div class="text-[11px] text-slate-500 mt-0.5">${fmt(x.outPcs)} / ${fmt(x.boqPcs)} เส้น · BOQ ${fmtKg(x.boqKg)}${x.over ? ' · <b class="text-red-600">⚠ จ่ายเกิน BOQ</b>' : ''}</div>
+      <div class="grid grid-cols-2 gap-1.5 mt-2 text-[11px] font-bold">
+        <div class="rounded-lg px-2 py-1 ${x.poMat ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${x.poMat ? '✓ PO ซื้อเหล็ก<div class="font-normal truncate">' + esc(j.poMaterial) + '</div>' : '✗ ยังไม่เปิด PO ซื้อเหล็ก'}</div>
+        <div class="rounded-lg px-2 py-1 ${x.poLab ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-600'}">${x.poLab ? '✓ PO จ้าง ผรม.<div class="font-normal truncate">' + esc([j.poLabor, j.contractor].filter(Boolean).join(' · ')) + '</div>' : '✗ ยังไม่เปิด PO จ้าง ผรม.'}</div>
+      </div></div>`;
+  };
+  $('#view').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      <div class="card p-3"><div class="text-2xl font-extrabold text-slate-800">${all.length}</div><div class="text-xs text-slate-500 font-semibold">งานทั้งหมด</div></div>
+      <button class="card p-3 text-left lift" onclick="JF.chip='nomat';viewJobs();icons()"><div class="text-2xl font-extrabold ${noMat ? 'text-red-600' : 'text-emerald-600'}">${noMat}</div><div class="text-xs text-slate-500 font-semibold">ยังไม่เปิด PO ซื้อเหล็ก</div></button>
+      <button class="card p-3 text-left lift" onclick="JF.chip='nolab';viewJobs();icons()"><div class="text-2xl font-extrabold ${noLab ? 'text-red-600' : 'text-emerald-600'}">${noLab}</div><div class="text-xs text-slate-500 font-semibold">ยังไม่เปิด PO จ้าง ผรม.</div></button>
+      <div class="card p-3"><div class="text-2xl font-extrabold text-blue-700">${fmt(totB ? totO/totB*100 : 0)}%</div><div class="text-xs text-slate-500 font-semibold">จ่ายเหล็กแล้ว (${fmt(totO)}/${fmt(totB)} เส้น)</div></div>
+    </div>
+    <details class="card p-4 mb-4" ${dem.some(r => r.short) ? 'open' : ''}><summary class="font-extrabold text-slate-800 cursor-pointer">📊 ความต้องการเหล็ก (ทุกงาน) ${dem.some(r => r.short) ? '<span class="badge bg-red-100 text-red-700 ml-1">ต้องสั่งเพิ่ม</span>' : ''}</summary>
+      <div class="overflow-x-auto mt-2"><table class="w-full text-sm min-w-[560px]"><thead><tr class="text-[11px] text-slate-500 text-right"><th class="text-left">ขนาด</th><th>BOQ (เส้น)</th><th>จ่ายแล้ว</th><th>ต้องใช้อีก</th><th>คงเหลือสโตร์</th><th>ค้างส่ง PO</th><th>ต้องสั่งเพิ่ม</th></tr></thead>
+      <tbody>${dem.map(r => `<tr class="border-t border-slate-100 text-right"><td class="text-left py-1.5 font-bold">🔩 ${r.size}</td><td>${fmt(r.boq)}</td><td class="text-orange-700">${fmt(r.out)}</td><td class="font-bold">${fmt(r.need)}</td><td class="text-blue-700">${fmt(r.stock)}</td><td class="text-amber-700">${fmt(r.pend)}</td>
+        <td class="font-extrabold ${r.short ? 'text-red-600' : 'text-emerald-600'}">${r.short ? fmt(r.short) + ' เส้น' : '✓ พอ'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="text-[11px] text-slate-400 mt-1">ต้องสั่งเพิ่ม = ต้องใช้อีก − คงเหลือในสโตร์ − ค้างส่งตาม PO (นับเป็นเส้นตามขนาด)</p></details>
+    <div class="flex flex-wrap items-center gap-2 mb-3">
+      <input class="fld max-w-[200px] py-1.5 text-sm" placeholder="ค้นหา จุดงาน / PO / ผรม." value="${esc(JF.q)}" onchange="JF.q=this.value;viewJobs();icons()">
+      <select class="fld max-w-[180px] py-1.5 text-sm" onchange="JF.wt=this.value;viewJobs();icons()"><option value="">ทุกประเภทงาน</option>${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${JF.wt===k?'selected':''}>${v}</option>`).join('')}</select>
+      ${isAdmin() ? `<div class="ml-auto flex gap-2"><button class="btn btn-gh text-sm py-1.5" onclick="openTplManager()"><i data-lucide="layers" class="w-4 h-4"></i>Template BOQ</button>
+        <button class="btn btn-pri text-sm py-1.5" onclick="openCreateJobs()"><i data-lucide="plus" class="w-4 h-4"></i>สร้างงาน</button></div>` : ''}
+    </div>
+    <div class="flex gap-2 overflow-x-auto scrollbar-hide mb-3">${chips}</div>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map(card).join('') || '<p class="text-sm text-slate-400">ไม่พบงานตามเงื่อนไข</p>'}</div>`;
+}
+
+function openJob(id) {
+  const x = jobCalc()[id]; if (!x) return;
+  const j = x.job;
+  const rebarPO = DB.po.filter(p => D.poStat[p.poNo]?.lines.some(l => l.category === 'REBAR')).map(p => p.poNo);
+  const rows = x.sizes.map(s => {
+    const pct = s.pcs ? Math.min(100, s.outPcs / s.pcs * 100) : 100, over = s.outPcs > s.pcs;
+    return `<div class="py-2 border-t border-slate-100 first:border-0">
+      <div class="flex justify-between text-sm"><b>🔩 ${esc(s.size)} ${esc(s.grade)} <span class="font-normal text-slate-400">× ${fmt(s.lengthM)} ม.</span></b>
+        <span><b class="${over ? 'text-red-600' : 'text-slate-800'}">${fmt(s.outPcs)}</b> / ${fmt(s.pcs)} เส้น</span></div>
+      <div class="h-2 bg-slate-100 rounded-full overflow-hidden my-1"><div class="h-full ${over ? 'bg-red-500' : pct >= 100 ? 'bg-emerald-500' : 'bg-blue-500'}" style="width:${pct}%"></div></div>
+      <div class="flex justify-between text-[11px] text-slate-500"><span>${esc(s.items.join(', ')) || (s.extra ? '⚠ ไม่อยู่ใน BOQ' : '')}</span><span>BOQ ${fmt(s.kg,1)} กก. · คงเหลือต้องจ่าย <b>${fmt(Math.max(0, s.pcs - s.outPcs))}</b> เส้น</span></div></div>`;
+  }).join('');
+  openModal(`<div class="flex items-start justify-between gap-2 mb-3"><div><h3 class="text-xl font-extrabold text-slate-800">📍 ${esc(j.location)} · ${esc(WORK_TYPES[j.workType] || j.workType)}</h3>
+      <p class="text-xs text-slate-500">${esc([x.loc?.name, x.loc?.zone, 'Template: ' + j.template].filter(Boolean).join(' · '))}</p></div>
+      <button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div><h4 class="font-bold text-slate-700 text-sm mb-1">BOQ เหล็ก เทียบกับที่จ่ายแล้ว</h4><div class="bg-slate-50 rounded-xl px-3 py-1">${rows || '<p class="text-sm text-slate-400 py-2">ไม่มี BOQ</p>'}</div>
+        <button class="btn btn-org w-full mt-3" onclick="issueForJob('${esc(j.jobId)}')"><i data-lucide="package-minus" class="w-4 h-4"></i>จ่ายเหล็กให้งานนี้</button>
+        <h4 class="font-bold text-slate-700 text-sm mt-4 mb-1">ประวัติจ่าย (${x.tx.length})</h4>
+        <div class="max-h-48 overflow-auto">${x.tx.slice().sort((a,b) => b.date.localeCompare(a.date)).map(t => txLine(t, true)).join('') || '<p class="text-sm text-slate-400">ยังไม่มี</p>'}</div></div>
+      <div class="space-y-3">
+        <div><label class="lbl">PO สั่งซื้อเหล็ก <span class="font-normal text-slate-400">(หลายใบคั่นด้วย ,)</span></label>
+          <input id="jb-mat" class="fld" list="dl-rpo" value="${esc(j.poMaterial)}" placeholder="ยังไม่เปิด PO"><datalist id="dl-rpo">${rebarPO.map(p => `<option value="${esc(p)}">`).join('')}</datalist></div>
+        <div><label class="lbl">PO สั่งจ้างผู้รับเหมา</label><input id="jb-lab" class="fld" value="${esc(j.poLabor)}" placeholder="ยังไม่เปิด PO"></div>
+        <div><label class="lbl">ผู้รับเหมา</label><input id="jb-con" class="fld" list="dl-con" value="${esc(j.contractor)}"><datalist id="dl-con">${DB.contractors.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></div>
+        <div><label class="lbl">สถานะงาน</label><div class="seg flex gap-1 bg-slate-100 p-1 rounded-xl" id="jb-st">${Object.keys(JOB_STATUS).map(s => `<button type="button" class="${(j.status||'ยังไม่เริ่ม')===s?'on':''}" onclick="this.parentNode.querySelectorAll('button').forEach(b=>b.classList.remove('on'));this.classList.add('on')">${s}</button>`).join('')}</div></div>
+        <div><label class="lbl">หมายเหตุ</label><input id="jb-note" class="fld" value="${esc(j.note)}"></div>
+        <button class="btn btn-pri btn-save w-full" onclick="saveJobForm('${esc(j.jobId)}')"><i data-lucide="save" class="w-4 h-4"></i>บันทึกข้อมูลงาน</button>
+        <p class="text-[11px] text-slate-400">แก้ล่าสุด ${esc(j.updatedAt || '-')} โดย ${esc(j.updatedBy || '-')}</p>
+        ${isAdmin() ? `<button class="text-xs text-red-500 underline" onclick="delJob('${esc(j.jobId)}')">ลบงานนี้</button>` : ''}
+      </div></div>`, true);
+}
+async function saveJobForm(id) {
+  const job = { jobId:id, poMaterial:$('#jb-mat').value, poLabor:$('#jb-lab').value, contractor:$('#jb-con').value,
+    status:$('#jb-st .on')?.textContent || 'ยังไม่เริ่ม', note:$('#jb-note').value };
+  closeModal();
+  const [loc, wt] = id.split('|');
+  await submit('saveJob', { job }, 'ยืนยันบันทึกข้อมูลงาน', `<b>${esc(loc)} · ${esc(WORK_TYPES[wt] || wt)}</b><br>PO ซื้อเหล็ก: ${esc(job.poMaterial) || '-'}<br>PO จ้าง: ${esc(job.poLabor) || '-'} ${job.contractor ? '(' + esc(job.contractor) + ')' : ''}<br>สถานะ: ${esc(job.status)}`, 'บันทึกข้อมูลงานแล้ว ✅');
+}
+async function delJob(id) {
+  if (!confirm('ลบงาน ' + id.replace('|', ' · ') + ' และ BOQ ของงานนี้?')) return;
+  closeModal();
+  await submit('deleteJob', { jobId:id }, 'ยืนยันลบงาน', esc(id.replace('|', ' · ')), 'ลบงานแล้ว');
+}
+function issueForJob(id) {
+  const x = jobCalc()[id]; if (!x) return;
+  const its = itemsOf('REBAR');
+  OUT_TYPE = 'OUT';
+  OUT_F = { date:'', party:x.job.contractor || '', loc:x.job.location, note:'', jobId:id };
+  OUT_ROWS = x.sizes.filter(s => s.pcs - s.outPcs > 0).map(s => {
+    const cand = its.filter(i => diaOf(i.spec) === s.size && i.stock > 0)
+      .sort((a,b) => (gradeOf(b.spec) === s.grade) - (gradeOf(a.spec) === s.grade) || (Math.abs(n((a.spec.match(/ยาว ([\d.]+)/)||[])[1]) - s.lengthM)) - (Math.abs(n((b.spec.match(/ยาว ([\d.]+)/)||[])[1]) - s.lengthM)));
+    const it = cand[0];
+    return it ? { key:it.key, pcs: String(Math.min(s.pcs - s.outPcs, it.stock)) } : null;
+  }).filter(Boolean);
+  const missing = x.sizes.filter(s => s.pcs - s.outPcs > 0 && !itemsOf('REBAR').some(i => diaOf(i.spec) === s.size && i.stock > 0)).map(s => s.size);
+  if (!OUT_ROWS.length) OUT_ROWS = [{ key:'', pcs:'' }];
+  closeModal();
+  if (missing.length) toast('ไม่มี ' + missing.join(', ') + ' ในสโตร์ — รับเหล็กเข้าก่อน', 'err');
+  go('out');
+}
+
+/* ---------- Template manager ---------- */
+let TPL_EDIT = null;
+function tplGroups() {
+  const g = {};
+  (DB.templates || []).forEach(t => { (g[t.template] ??= { name:t.template, workType:t.workType, lines:[] }).lines.push(t); });
+  return Object.values(g);
+}
+function openTplManager() {
+  const G = tplGroups();
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">📐 Template BOQ เหล็ก</h3><button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <p class="text-xs text-slate-500 mb-3">Template คือ BOQ เหล็กของแบบมาตรฐาน 1 ชุด (เช่น Footing VP3) ใช้สร้างงานให้หลายจุดงานพร้อมกัน</p>
+    <div class="space-y-2 mb-4">${G.map(t => `<div class="border border-slate-200 rounded-xl p-3"><div class="flex items-center gap-2"><b class="flex-1">${esc(t.name)}</b><span class="badge bg-slate-100 text-slate-600">${esc(WORK_TYPES[t.workType] || t.workType)}</span>
+        <button class="text-blue-600 text-sm font-bold" onclick="tplForm('${esc(t.name)}')">แก้ไข</button></div>
+      <div class="text-xs text-slate-600 mt-1">${t.lines.map(l => `${esc(l.size)} ${esc(l.grade)} <b>${fmt(l.pcs)}</b> เส้น (${fmt(l.kg,1)} กก.)`).join(' · ')}</div>
+      <div class="text-[11px] text-slate-400">รวม ${fmtKg(t.lines.reduce((a,l) => a + n(l.kg), 0))} · ใช้ใน ${(DB.jobs||[]).filter(j => j.template === t.name).length} งาน</div></div>`).join('') || '<p class="text-sm text-slate-400">ยังไม่มี Template</p>'}</div>
+    <button class="btn btn-pri w-full" onclick="tplForm()"><i data-lucide="plus" class="w-4 h-4"></i>สร้าง Template ใหม่</button>`, true);
+}
+function tplForm(name) {
+  const t = name ? tplGroups().find(x => x.name === name) : null;
+  const text = t ? t.lines.map(l => [l.size, l.grade, l.lengthM, l.pcs, l.kg, l.items].join('\t')).join('\n') : '';
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">${t ? '✏️ แก้ไข' : '➕ สร้าง'} Template</h3><button onclick="openTplManager()" class="text-slate-400 text-sm">← กลับ</button></div>
+    <div class="grid grid-cols-2 gap-3 mb-3">
+      <div><label class="lbl">ชื่อ Template *</label><input id="tp-name" class="fld" value="${esc(t?.name || '')}" placeholder="Footing VP3" ${t ? 'readonly' : ''}></div>
+      <div><label class="lbl">ประเภทงาน</label><select id="tp-wt" class="fld">${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${t?.workType===k?'selected':''}>${v}</option>`).join('')}</select></div></div>
+    <label class="lbl">รายการเหล็ก — วางจาก Excel (1 บรรทัด = 1 ขนาด)</label>
+    <p class="text-[11px] text-slate-500 mb-1">ลำดับคอลัมน์: <b>ขนาด → ชั้นคุณภาพ → ความยาวเส้น (ม.) → จำนวนเส้น → น้ำหนัก (กก.) → รายการ (ไม่บังคับ)</b></p>
+    <textarea id="tp-lines" rows="6" class="fld font-mono text-xs" placeholder="DB32\tSD50\t12\t125\t6180.43\tF1,F2,F3" oninput="tplPreview()">${esc(text)}</textarea>
+    <div id="tp-prev" class="text-xs mt-2"></div>
+    <button class="btn btn-pri btn-save w-full mt-3" onclick="tplSave()"><i data-lucide="save" class="w-4 h-4"></i>บันทึก Template</button>`, true);
+  tplPreview();
+}
+function parseLines(txt) {
+  return txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const p = l.includes('\t') ? l.split('\t') : l.split(/,(?![^,]*\))|\s{2,}/);
+    return { size:(p[0]||'').toUpperCase().replace(/\s/g,''), grade:(p[1]||'').toUpperCase().replace(/\s/g,''), lengthM:n(p[2])||12, pcs:n(p[3]), kg:n(p[4]), items:(p.slice(5).join(',')||'').trim() };
+  });
+}
+function tplPreview() {
+  const L = parseLines($('#tp-lines').value), bad = L.filter(l => !/^(DB|RB)\d+$/.test(l.size) || !(l.pcs > 0));
+  $('#tp-prev').innerHTML = L.length ? `<table class="w-full"><tr class="text-slate-400"><th class="text-left">ขนาด</th><th>ชั้น</th><th class="text-right">ยาว</th><th class="text-right">เส้น</th><th class="text-right">กก.</th><th class="text-left pl-2">รายการ</th></tr>
+    ${L.map(l => `<tr class="${/^(DB|RB)\d+$/.test(l.size) && l.pcs > 0 ? '' : 'text-red-600'}"><td>${esc(l.size)}</td><td class="text-center">${esc(l.grade)}</td><td class="text-right">${fmt(l.lengthM)}</td><td class="text-right font-bold">${fmt(l.pcs)}</td><td class="text-right">${fmt(l.kg,2)}</td><td class="pl-2">${esc(l.items)}</td></tr>`).join('')}
+    <tr class="border-t font-bold"><td colspan="3">รวม</td><td class="text-right">${fmt(L.reduce((a,l)=>a+l.pcs,0))}</td><td class="text-right">${fmt(L.reduce((a,l)=>a+l.kg,0),2)}</td><td></td></tr></table>
+    ${bad.length ? `<p class="text-red-600 mt-1">⚠ ${bad.length} บรรทัดไม่ถูกต้อง (ขนาดต้องเป็น DB/RB และจำนวนเส้น > 0)</p>` : ''}` : '';
+}
+async function tplSave() {
+  const name = $('#tp-name').value.trim(), lines = parseLines($('#tp-lines').value).filter(l => /^(DB|RB)\d+$/.test(l.size) && l.pcs > 0);
+  if (!name) return toast('กรุณาใส่ชื่อ Template', 'err');
+  if (!lines.length) return toast('ยังไม่มีรายการเหล็กที่ถูกต้อง', 'err');
+  const wt = $('#tp-wt').value;
+  closeModal();
+  const ok = await submit('saveTemplate', { template:name, workType:wt, lines }, 'ยืนยันบันทึก Template',
+    `<b>${esc(name)}</b> · ${esc(WORK_TYPES[wt])}<br>` + lines.map(l => `• ${l.size} ${l.grade} ${fmt(l.pcs)} เส้น`).join('<br>'), 'บันทึก Template แล้ว ✅');
+  if (ok) openTplManager();
+}
+
+/* ---------- Create jobs ---------- */
+function parseLocs(txt) {
+  const out = [];
+  txt.split(/[\n,]+/).map(s => s.trim()).filter(Boolean).forEach(s => {
+    const m = s.match(/^([A-Za-z]+)\s*(\d+)\s*[-–]\s*\1?\s*(\d+)$/);
+    if (m) { const a = +m[2], b = +m[3]; for (let i = Math.min(a,b); i <= Math.max(a,b); i++) out.push(m[1].toUpperCase() + i); }
+    else out.push(s.toUpperCase().replace(/^P\s+/, 'P'));
+  });
+  return [...new Set(out)];
+}
+function openCreateJobs() {
+  const G = tplGroups();
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">🏗️ สร้างงานจาก Template</h3><button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <label class="lbl">Template</label><select id="cj-tpl" class="fld mb-3" onchange="cjPreview()">${G.map(t => `<option value="${esc(t.name)}">${esc(t.name)} — ${esc(WORK_TYPES[t.workType] || t.workType)}</option>`).join('')}<option value="__custom">✏️ วาง BOQ เอง (เฉพาะจุดนี้)</option></select>
+    <div id="cj-custom" class="hidden mb-3 space-y-2"><div><label class="lbl">ประเภทงาน</label><select id="cj-wt" class="fld" onchange="cjPreview()">${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div><label class="lbl">BOQ เหล็ก (ขนาด → ชั้น → ยาว → เส้น → กก. → รายการ)</label><textarea id="cj-lines" rows="3" class="fld font-mono text-xs" placeholder="DB32	SD50	12	132	7198.84	C1,C2" oninput="cjPreview()"></textarea></div></div>
+    <label class="lbl">จุดงานที่ใช้แบบนี้</label>
+    <textarea id="cj-locs" rows="3" class="fld" placeholder="P162, P163, P164   หรือช่วง   P130-P163" oninput="cjPreview()"></textarea>
+    <p class="text-[11px] text-slate-500 mt-1">คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่ · ใส่ช่วงได้ เช่น P130-P163</p>
+    <label class="flex items-center gap-2 text-sm mt-2"><input id="cj-rep" type="checkbox" class="w-4 h-4" onchange="cjPreview()">ถ้ามีงานนี้อยู่แล้ว ให้แทนที่ BOQ เดิม</label>
+    <div id="cj-prev" class="text-xs mt-3"></div>
+    <button class="btn btn-pri btn-save w-full mt-3" onclick="cjSave()"><i data-lucide="check" class="w-4 h-4"></i>สร้างงาน</button>`, true);
+  cjPreview();
+}
+function cjPreview() {
+  const custom = $('#cj-tpl').value === '__custom';
+  $('#cj-custom').classList.toggle('hidden', !custom);
+  const t = custom ? { workType:$('#cj-wt').value, lines:parseLines($('#cj-lines').value).filter(l => /^(DB|RB)\d+$/.test(l.size) && l.pcs > 0) } : tplGroups().find(x => x.name === $('#cj-tpl').value);
+  const locs = parseLocs($('#cj-locs').value);
+  const known = new Set(DB.locations.map(l => l.code)), ex = new Set((DB.jobs||[]).map(j => j.jobId));
+  const rep = $('#cj-rep').checked;
+  $('#cj-prev').innerHTML = locs.length ? `<div class="flex flex-wrap gap-1">${locs.map(l => {
+      const exists = ex.has(l + '|' + t.workType), unk = !known.has(l);
+      return `<span class="badge ${exists ? (rep ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-500 line-through') : unk ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'}" title="${exists ? 'มีงานแล้ว' : unk ? 'ไม่อยู่ในรายชื่อจุดงาน' : ''}">${esc(l)}</span>`; }).join('')}</div>
+    <p class="mt-2 text-slate-600">สร้างใหม่ <b>${locs.filter(l => !ex.has(l + '|' + t.workType)).length}</b> งาน${rep ? ` · แทนที่ ${locs.filter(l => ex.has(l + '|' + t.workType)).length}` : ` · ข้าม (มีแล้ว) ${locs.filter(l => ex.has(l + '|' + t.workType)).length}`}
+    ${locs.some(l => !known.has(l)) ? ' · <b class="text-red-600">สีแดง = ไม่อยู่ในรายชื่อจุดงาน</b>' : ''}</p>
+    <p class="text-slate-500">BOQ ต่องาน: ${t.lines.map(l => `${l.size} ${fmt(l.pcs)} เส้น`).join(', ')}</p>` : '';
+}
+async function cjSave() {
+  const t = $('#cj-tpl').value, locs = parseLocs($('#cj-locs').value), replace = $('#cj-rep').checked;
+  if (!locs.length) return toast('กรุณาใส่จุดงาน', 'err');
+  const custom = t === '__custom', lines = custom ? parseLines($('#cj-lines').value).filter(l => /^(DB|RB)\d+$/.test(l.size) && l.pcs > 0) : null;
+  if (custom && !lines.length) return toast('กรุณาวาง BOQ เหล็ก', 'err');
+  const wt = custom ? $('#cj-wt').value : undefined;
+  const unk = locs.filter(l => !DB.locations.some(x => x.code === l));
+  if (unk.length && !confirm(`${unk.join(', ')} ไม่อยู่ในรายชื่อจุดงาน\nสร้างต่อหรือไม่?`)) return;
+  closeModal();
+  await submit('createJobs', custom ? { template:'กำหนดเอง', workType:wt, lines, locations:locs, replace } : { template:t, locations:locs, replace },
+    'ยืนยันสร้างงาน', `<b>${custom ? 'BOQ กำหนดเอง · ' + esc(WORK_TYPES[wt]) : esc(t)}</b><br>${locs.map(esc).join(', ')}`, 'สร้างงานเรียบร้อย ✅');
+}
+
 
 /* ===================== CONFIRM + SUBMIT ===================== */
 function confirmBox(title, summaryHtml) {
@@ -850,7 +1121,7 @@ function viewOut() {
     <div class="grid grid-cols-2 gap-3">
       <div><label class="lbl">วันที่ <span class="text-red-500">*</span></label><input id="o-date" type="date" class="fld" value="${OUT_F.date || today()}" oninput="OUT_F.date=this.value"></div>
       <div><label class="lbl">${t.p}</label><input id="o-party" class="fld" list="dl-party" placeholder="ชื่อ / บริษัท" value="${esc(OUT_F.party)}" oninput="OUT_F.party=this.value"></div>
-      <div class="col-span-2"><label class="lbl">${OUT_TYPE==='ADJ' ? 'ตำแหน่งที่ตรวจนับ' : 'ใช้ที่ / หน้างาน'}</label><input id="o-loc" class="fld" list="dl-loc" placeholder="เช่น P-125, ฐานราก F-40, กั้นคลองจุด A" value="${esc(OUT_F.loc)}" oninput="OUT_F.loc=this.value;locHint(this.value)"><p id="loc-hint" class="text-[11px] mt-1"></p></div>
+      <div class="col-span-2"><label class="lbl">${OUT_TYPE==='ADJ' ? 'ตำแหน่งที่ตรวจนับ' : 'ใช้ที่ / หน้างาน'}</label><input id="o-loc" class="fld" list="dl-loc" placeholder="เช่น P-125, ฐานราก F-40, กั้นคลองจุด A" value="${esc(OUT_F.loc)}" oninput="OUT_F.loc=this.value;locHint(this.value)"><p id="loc-hint" class="text-[11px] mt-1"></p><div id="job-pick"></div></div>
     </div>
     <div><label class="lbl">หมายเหตุ ${OUT_TYPE==='ADJ' ? '<span class="text-red-500">* ระบุเหตุผล</span>' : ''}</label><input id="o-note" class="fld" value="${esc(OUT_F.note)}" oninput="OUT_F.note=this.value"></div>
     ${photoBox(OUT_TYPE === 'OUT')}
@@ -861,12 +1132,25 @@ function viewOut() {
   </div>`;
   drawPhotos();
   OUT_ROWS.forEach((r,i) => r.pcs && outCalc(i));
+  locHint(OUT_F.loc || '');
 }
 function locHint(v) {
   const el = $('#loc-hint'); if (!el) return;
   const l = DB.locations.find(x => x.code === v.trim());
   el.className = 'text-[11px] mt-1 ' + (l ? 'text-emerald-700' : 'text-amber-600');
   el.innerHTML = !v.trim() ? '' : l ? '✓ ' + esc([l.name, l.type, l.zone].filter(Boolean).join(' · ') || 'อยู่ในรายชื่อจุดงาน') : (DB.locations.length ? 'ไม่อยู่ในรายชื่อจุดงาน (บันทึกได้ แต่ควรใช้รหัสตามรายชื่อ)' : '');
+  jobPick();
+}
+function jobPick() {
+  const el = $('#job-pick'); if (!el) return;
+  const js = (DB.jobs || []).filter(j => j.location === String(OUT_F.loc || '').trim());
+  if (!js.some(j => j.jobId === OUT_F.jobId)) OUT_F.jobId = js.length === 1 ? js[0].jobId : '';
+  if (!js.length || OUT_TYPE === 'ADJ') { el.innerHTML = ''; return; }
+  const J = jobCalc();
+  el.innerHTML = `<label class="lbl mt-2">งาน (สำหรับเทียบกับ BOQ) ${js.length > 1 ? '<span class="text-red-500">*</span>' : ''}</label>
+    <div class="flex flex-wrap gap-2">${js.map(j => { const x = J[j.jobId];
+      return `<button type="button" onclick="OUT_F.jobId='${esc(j.jobId)}';jobPick()" class="text-left rounded-xl border px-3 py-2 text-sm ${OUT_F.jobId===j.jobId ? 'border-blue-600 bg-blue-50 ring-2 ring-blue-200' : 'border-slate-200 bg-white'}">
+        <b>${esc(WORK_TYPES[j.workType] || j.workType)}</b><div class="text-[11px] text-slate-500">จ่ายแล้ว ${fmt(x.outPcs)}/${fmt(x.boqPcs)} เส้น · เหลือ ${x.sizes.filter(s => s.pcs > s.outPcs).map(s => s.size + ' ' + fmt(s.pcs - s.outPcs)).join(', ') || 'ครบแล้ว'}</div></button>`; }).join('')}</div>`;
 }
 function outCalc(i) {
   const r = OUT_ROWS[i], it = D.items[r.key], el = $('#oc-' + i);
@@ -882,13 +1166,15 @@ async function saveOut() {
   if (OUT_TYPE === 'OUT' && rows.some(r => n(r.pcs) > D.items[r.key].stock)) return toast('มีรายการที่จ่ายเกินคงเหลือ', 'err');
   if (OUT_TYPE === 'OUT' && !PHOTOS.length) return toast('กรุณาแนบรูปถ่ายอย่างน้อย 1 รูป', 'err');
   if (OUT_TYPE === 'ADJ' && !$('#o-note').value.trim()) return toast('การปรับยอดต้องระบุเหตุผลในหมายเหตุ', 'err');
+  if (OUT_TYPE !== 'ADJ' && (DB.jobs || []).filter(j => j.location === $('#o-loc').value.trim()).length > 1 && !OUT_F.jobId) return toast('จุดงานนี้มีหลายงาน — เลือกงานก่อน', 'err');
   const sum = `<b>${TYPE[OUT_TYPE].name}</b> · ${thDate($('#o-date').value, true)}<br>` + rows.map(r => `• ${esc(D.items[r.key].spec)} <b>${n(r.pcs) > 0 && OUT_TYPE==='ADJ' ? '+' : ''}${fmt(r.pcs)} ${D.items[r.key].unit}</b>`).join('<br>')
     + ($('#o-party').value ? `<br>👷 ${esc($('#o-party').value)}` : '') + ($('#o-loc').value ? `<br>📍 ${esc($('#o-loc').value)}` : '');
   const ok = await submit('saveTx', {
     type:OUT_TYPE, date:$('#o-date').value, items: rows.map(r => ({ itemKey:r.key, pcs:n(r.pcs) })),
-    party:$('#o-party').value, location:$('#o-loc').value, note:$('#o-note').value, photos:PHOTOS
+    party:$('#o-party').value, location:$('#o-loc').value, note:$('#o-note').value, photos:PHOTOS,
+    jobId: (DB.jobs || []).some(j => j.jobId === OUT_F.jobId && j.location === $('#o-loc').value.trim()) && OUT_TYPE !== 'ADJ' ? OUT_F.jobId : ''
   }, 'ยืนยัน' + TYPE[OUT_TYPE].name, sum);
-  if (ok) { PHOTOS = []; OUT_ROWS = [{ key:'', pcs:'' }]; OUT_F = { date:'', party:'', loc:'', note:'' }; render(); }
+  if (ok) { PHOTOS = []; OUT_ROWS = [{ key:'', pcs:'' }]; OUT_F = { date:'', party:'', loc:'', note:'', jobId:'' }; render(); }
 }
 
 /* ===================== VIEW: PO ===================== */
