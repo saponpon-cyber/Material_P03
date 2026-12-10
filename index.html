@@ -1261,7 +1261,7 @@ async function bpRcvSave(poNo) {
   const sum = `<b>PO ${esc(poNo)}</b> · ${thDate(date, true)} · ใบส่งของ ${esc(payload.docNo)}<br>` + items.map(i => `• ${esc(lmap[i.lineId].spec)} <b>${fmt(i.pcs)} ${esc(lmap[i.lineId].pcsUnit)}</b>`).join('<br>') + `<br>📷 ${PHOTOS.length} รูป`;
   closeModal();
   const ok = await submit('saveTx', payload, 'ยืนยันรับเหล็ก', sum, 'บันทึกรับเหล็กแล้ว ✅');
-  if (ok) { PHOTOS = []; if (confirm('พิมพ์รายงานเหล็ก (ขอเสนอค่าเหล็ก) ของ PO นี้เลยหรือไม่?')) bpReportDialog(poNo, date.slice(0, 7)); }
+  if (ok) { PHOTOS = []; if (confirm('พิมพ์รายงานเหล็ก (ขอเสนอค่าเหล็ก) ของ PO นี้เลยหรือไม่?')) bpReportDialog(poNo, date); }
 }
 
 /* ---------- PO form (เข็มเจาะ) + AI ---------- */
@@ -1392,16 +1392,20 @@ async function bpImportSeed() {
 
 /* ---------- รายงานเหล็ก (ขอเสนอค่าเหล็ก) ---------- */
 const RPT_KEY = 'p03_bp_report';
-function bpReportDialog(poNo, ym) {
+function bpReportDialog(poNo, pickDate) {
   const p = DB.po.find(x => x.poNo === poNo), tx = DB.tx.filter(t => t.poNo === poNo && t.type === 'IN');
   if (!tx.length) return toast('PO นี้ยังไม่มีการรับเหล็ก', 'err');
+  const days = [...new Set(tx.map(t => t.date))].sort().reverse();
   const months = [...new Set(tx.map(t => t.date.slice(0, 7)))].sort().reverse();
-  ym = months.includes(ym) ? ym : months[0];
+  const cnt = d => tx.filter(t => t.date === d).length;
+  const sel = 'd:' + (days.includes(pickDate) ? pickDate : days[0]);
   let cfg = {}; try { cfg = JSON.parse(ls.get(RPT_KEY) || '{}'); } catch(e){}
   const vshort = String(p.vendor).replace(/^บริษัท\s*/, 'บจก.').replace(/\s*จำกัด\s*$/, '');
   openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">🖨️ รายงานเหล็ก · PO ${esc(poNo)}</h3><button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
     <div class="grid grid-cols-2 gap-3">
-      <div><label class="lbl">ประจำเดือน</label><select id="rp-ym" class="fld" onchange="bpRptList('${esc(poNo)}')">${months.map(m => `<option value="${m}" ${m===ym?'selected':''}>${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}</option>`).join('')}<option value="all">ทุกเดือน</option></select></div>
+      <div><label class="lbl">วันที่รับเหล็ก</label><select id="rp-ym" class="fld" onchange="bpRptList('${esc(poNo)}')">
+        <optgroup label="รายวัน (เฉพาะวันที่เลือก)">${days.map(d => `<option value="d:${d}" ${'d:'+d===sel?'selected':''}>${thDate(d)} · ${cnt(d)} รายการ</option>`).join('')}</optgroup>
+        <optgroup label="รวมทั้งเดือน">${months.map(m => `<option value="m:${m}">ทั้งเดือน ${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}</option>`).join('')}<option value="all">ทุกวันที่รับ</option></optgroup></select></div>
       <div><label class="lbl">วันที่ในหนังสือ</label><input id="rp-date" type="date" class="fld" value="${today()}"></div>
       <div><label class="lbl">ชื่อร้าน (ในหนังสือ)</label><input id="rp-vendor" class="fld" value="${esc(cfg.vendor?.[p.vendor] || vshort)}"></div>
       <div><label class="lbl">เรียน</label><input id="rp-to" class="fld" value="${esc(cfg.to || 'กรรมการผู้จัดการ')}"></div>
@@ -1417,7 +1421,7 @@ function bpReportDialog(poNo, ym) {
 const TH_MF = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 function bpRptRows(poNo, ym) {
   const lmap = Object.fromEntries(DB.lines.map(l => [l.lineId, l]));
-  return DB.tx.filter(t => t.poNo === poNo && t.type === 'IN' && (ym === 'all' || t.date.startsWith(ym))).sort((a,b) => (a.date + a.docNo).localeCompare(b.date + b.docNo)).map(t => {
+  return DB.tx.filter(t => t.poNo === poNo && t.type === 'IN' && (ym === 'all' || (ym.startsWith('d:') ? t.date === ym.slice(2) : t.date.startsWith(ym.slice(2))))).sort((a,b) => (a.date + a.docNo).localeCompare(b.date + b.docNo)).map(t => {
     const l = lmap[t.lineId] || {}, price = n(l.unitPrice), byKg = (l.priceUnit || 'กก.') === 'กก.';
     return { t, l, price, byKg, amount: price * (byKg ? n(t.kg) : n(t.pcs)) };
   });
@@ -1449,7 +1453,11 @@ function bpRptPrint(poNo) {
   try { const old = JSON.parse(ls.get(RPT_KEY) || '{}'); cfg.vendor = old.vendor || {}; } catch(e){}
   cfg.vendor[p.vendor] = $('#rp-vendor').value; ls.set(RPT_KEY, JSON.stringify(cfg));
   const vendor = $('#rp-vendor').value, remark = $('#rp-remark').value, md = $('#rp-date').value;
-  const monthTxt = ym === 'all' ? [...new Set(R.map(r => r.t.date.slice(0,7)))].map(m => `${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}`).join(', ') : `${TH_MF[+ym.slice(5)-1]} ${+ym.slice(0,4)+543}`;
+  const thFull = d => { const [y,m,dd] = d.split('-').map(Number); return `${dd} ${TH_MF[m-1]} ${y+543}`; };
+  const rDays = [...new Set(R.map(r => r.t.date))];
+  const monthTxt = rDays.length === 1 ? `วันที่ ${thFull(rDays[0])}`
+    : ym.startsWith('m:') ? `เดือน ${TH_MF[+ym.slice(7)-1]} ${+ym.slice(2,6)+543}`
+    : 'เดือน ' + [...new Set(R.map(r => r.t.date.slice(0,7)))].map(m => `${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}`).join(', ');
   const sum = R.reduce((a,r) => a + r.amount, 0), vat = cfg.vat ? sum * 0.07 : 0, total = sum + vat;
   const f2 = v => n(v).toLocaleString('th-TH', { minimumFractionDigits:2, maximumFractionDigits:2 });
   const dShort = s => { const [y,m,d] = s.split('-').map(Number); return `${d}/${m}/${String(y+543).slice(2)}`; };
@@ -1471,7 +1479,7 @@ tr.t td{padding-top:3px}tr.t1 td{border-top:1px solid #000}tr.g td{font-weight:7
 <div style="margin:18px 0 10px 55%">วันที่ &nbsp; ${thDate(md, true)}</div>
 <div class="row"><span class="k">เรื่อง</span><span>ขอเสนอค่าเหล็ก ของ ร้าน ${esc(vendor)}</span></div>
 <div class="row"><span class="k">เรียน</span><span>${esc(cfg.to)}</span></div>
-<p class="in">โครงการก่อสร้าง รถไฟทางคู่ช่วงขอนแก่น - เอ.เอส 565 ขอเสนอค่าเหล็ก ของ ร้าน ${esc(vendor)} ประจำเดือน ${monthTxt} ดังรายการต่อไปนี้</p>
+<p class="in">โครงการก่อสร้าง รถไฟทางคู่ช่วงขอนแก่น - เอ.เอส 565 ขอเสนอค่าเหล็ก ของ ร้าน ${esc(vendor)} ประจำ${monthTxt} ดังรายการต่อไปนี้</p>
 <div style="display:flex;justify-content:space-between;margin-top:8px"><span><b>หมายเหตุ :</b> ${esc(remark)}</span><span>ใบสั่งซื้อเลขที่ ${esc(poNo)}</span></div>
 <table><thead><tr><th>วันที่</th><th>ใบส่งของ</th><th>รายการ</th><th colspan="3">จำนวน</th><th>ราคา/หน่วย</th><th colspan="2">รวม</th></tr></thead><tbody>${rows}
 <tr class="t t1"><td colspan="6"></td><td class="r">รวม</td><td class="r">${f2(sum)}</td><td class="u">บาท</td></tr>
