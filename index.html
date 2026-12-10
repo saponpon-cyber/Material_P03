@@ -132,7 +132,7 @@ html,body{margin:0;font-family:'Sarabun',-apple-system,'Segoe UI',sans-serif;bac
 /* ======================================================================
    ตั้งค่า: วาง URL ของ Apps Script Web App (ลงท้าย /exec) ตรงนี้
    ====================================================================== */
-const GAS_URL = 'https://script.google.com/macros/s/AKfycbxTBFTPJSY8qamjJzgNSip6yptdgEVFxHpgeteq0Cz24WFKFIP4-6ZNLrIKb0BN2FS8/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbz9RiBG0zqTndwrPZUHVlzptlBMN6mAJqsXr8j-XdaL_JxU3G0l3Gl_gNlB7OO0UwKA/exec';
 
 /* ===================== CONFIG ===================== */
 const CAT = {
@@ -141,9 +141,14 @@ const CAT = {
   SHEETPILE: { name:'ชีทพาย',    icon:'🧱', unit:'แผ่น', tone:'emerald'},
   SONIC:     { name:'ท่อ Sonic',  icon:'🔵', unit:'',     tone:'violet' },
   BARCUT:    { name:'เหล็กดัดสำเร็จ (ชุด)', icon:'🧰', unit:'ชุด', tone:'sky' },
+  HIRE:      { name:'งานจ้าง ผรม. (ต่อฐาน)', icon:'👷', unit:'ฐาน', tone:'slate' },
+  BP:        { name:'เหล็กเข็มเจาะ', icon:'🕳️', unit:'', tone:'blue' },
   SERVICE:   { name:'ค่าขนส่ง/บริการ', icon:'🚚', unit:'', tone:'slate' }
 };
 const STOCK_CATS = ['REBAR','BARCUT','PLATE','SHEETPILE','SONIC'];
+const PO_CATS = { BUY:['REBAR','BARCUT','PLATE','SHEETPILE','SONIC','SERVICE'], HIRE:['HIRE','SERVICE'] };
+const PO_TYPE = { BUY:{ name:'สั่งซื้อ', cls:'bg-blue-100 text-blue-800', icon:'🛒' }, HIRE:{ name:'สั่งจ้าง', cls:'bg-violet-100 text-violet-800', icon:'👷' } };
+const poTypeOf = p => p?.poType === 'HIRE' ? 'HIRE' : 'BUY';
 // น้ำหนักเหล็กเส้นตาม มอก. (กก./ม.)
 const REBAR_W = { RB6:0.222, RB9:0.499, DB10:0.617, DB12:0.888, DB16:1.578, DB20:2.466, DB25:3.853, DB28:4.834, DB32:6.313, DB36:7.990, DB40:9.865 };
 const TYPE = {
@@ -175,7 +180,7 @@ function thDate(s, long) {
 }
 const ls = { get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
              set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
-const unitOf = (cat, spec) => cat === 'SONIC' ? (/^ท่อ/.test(spec) ? 'เส้น' : 'ตัว') : (CAT[cat]?.unit || '');
+const unitOf = (cat, spec) => cat === 'BP' ? (Object.values(D?.items || {}).find(i => i.cat === 'BP' && i.spec === spec)?.unit || '') : cat === 'SONIC' ? (/^ท่อ/.test(spec) ? 'เส้น' : 'ตัว') : (CAT[cat]?.unit || '');
 const icons = () => { try { lucide.createIcons(); } catch(e){} };
 
 function toast(msg, type='ok') {
@@ -297,9 +302,12 @@ const PAGES = {
   stock:  { t:'ภาพรวมคลังวัสดุ', s:'คงเหลือในสโตร์ และค้างส่งตาม PO', icon:'warehouse', fn:() => viewStock() },
   in:     { t:'รับของเข้า', s:'บันทึกของเข้าตามใบสั่งซื้อ', icon:'package-plus', fn:() => viewIn() },
   out:    { t:'จ่ายของออก', s:'จ่ายออก / คืนสโตร์ / ปรับยอด', icon:'package-minus', fn:() => viewOut() },
-  po:     { t:'ใบสั่งซื้อ (PO)', s:'จุดตั้งต้นของการรับของ', icon:'file-text', fn:() => viewPO() },
+  po:     { t:'PO สั่งซื้อ / สั่งจ้าง', s:'จุดตั้งต้นของการรับของและการจ้างผู้รับเหมา', icon:'file-text', fn:() => viewPO() },
   hist:   { t:'ประวัติการเคลื่อนไหว', s:'ค้นหา กรอง และ Export', icon:'history', fn:() => viewHist() },
   daily:  { t:'สรุปส่ง LINE', s:'การ์ดสรุปรายวันพร้อมแคป', icon:'send', fn:() => viewDaily() },
+  bpstock:{ t:'เข็มเจาะ · เหล็กคงเหลือ', s:'สต็อกเหล็กงานเสาเข็มเจาะ · จ่ายตามโซน', icon:'box', fn:() => viewBPStock() },
+  bppo:   { t:'เข็มเจาะ · PO & รับเหล็ก', s:'แนบ PO (PDF) · รับเหล็กตาม PO · คงเหลือจาก PO · พิมพ์รายงานเหล็ก', icon:'file-input', fn:() => viewBPPO() },
+  bpout:  { t:'เข็มเจาะ · จ่ายเหล็ก', s:'วันที่ · ขนาด/จำนวน · ZONE / P03-… · รูปเบิกจ่าย', icon:'arrow-up-from-line', fn:() => viewBPOut() },
   jobs:   { t:'งานโครงสร้าง / BOQ เหล็ก', s:'BOQ · PO ซื้อเหล็ก · PO จ้าง ผรม. · การจ่ายเหล็ก', icon:'layers', fn:() => viewJobs() },
   loc:    { t:'รายงานตามจุดงาน', s:'วัสดุที่ใช้ไปในแต่ละ Pier / ฐานราก', icon:'map-pin', fn:() => viewLoc() },
   master: { t:'ข้อมูลหลัก', s:'จุดงาน · ผู้รับเหมา · เครื่องจักร · ลิงก์ระบบ', icon:'database', fn:() => viewMaster() }
@@ -307,6 +315,7 @@ const PAGES = {
 const NAV = [
   { g:'', items:['home'] },
   { g:'วัสดุ / คลัง', items:['stock','in','out','po','hist','daily'] },
+  { g:'งานเสาเข็มเจาะ', items:['bpstock','bppo','bpout'] },
   { g:'โครงการ', items:['jobs','loc'] },
   { g:'ตั้งค่า', items:['master'] }
 ];
@@ -322,7 +331,7 @@ function route() {
 window.addEventListener('hashchange', route);
 
 function drawNav() {
-  const pend = D ? DB.po.filter(p => !D.poStat[p.poNo]?.done).length : 0;
+  const pend = D ? DB.po.filter(p => poTypeOf(p) === 'BUY' && !isBP(p) && !D.poStat[p.poNo]?.done).length : 0;
   const item = id => `<a href="#${id}" onclick="closeDrawer()" class="nav-item ${ROUTE===id?'on':''}"><i data-lucide="${PAGES[id].icon}" class="w-[18px] h-[18px]"></i><span class="flex-1">${PAGES[id].t}</span>${id==='po' && pend ? `<span class="badge bg-amber-400 text-amber-950">${pend}</span>` : ''}</a>`;
   const ext = (DB.modules || []).map(m => m.url
     ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" class="nav-item"><span class="w-[18px] text-center">${esc(m.icon || '🔗')}</span><span class="flex-1 truncate">${esc(m.name)}</span><i data-lucide="external-link" class="w-3.5 h-3.5 opacity-60"></i></a>`
@@ -362,7 +371,7 @@ function viewHome() {
   const now = new Date();
   const wd = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'][now.getDay()];
   const todayTx = DB.tx.filter(t => t.date === today());
-  const openPO = DB.po.filter(p => !D.poStat[p.poNo]?.done);
+  const openPO = DB.po.filter(p => poTypeOf(p) === 'BUY' && !isBP(p) && !D.poStat[p.poNo]?.done);
   const stockItems = Object.values(D.items).filter(i => i.stock > 0).length;
   const hour = now.getHours(), greet = hour < 12 ? 'สวัสดีตอนเช้า' : hour < 17 ? 'สวัสดีตอนบ่าย' : 'สวัสดีตอนเย็น';
 
@@ -391,6 +400,9 @@ function viewHome() {
   const mods = `<div class="grid sm:grid-cols-2 gap-3">
     <a href="#stock" class="lift card p-4 flex gap-3 items-start border-blue-300 ring-1 ring-blue-200">
       <span class="text-3xl">📦</span><div class="flex-1"><div class="font-extrabold text-slate-800">วัสดุ / คลัง</div><div class="text-xs text-slate-500">PO · รับเข้า · จ่ายออก · คงเหลือ</div>
+      <span class="badge bg-emerald-100 text-emerald-700 mt-1">● ใช้งานอยู่</span></div></a>
+    <a href="#bpstock" class="lift card p-4 flex gap-3 items-start border-blue-300 ring-1 ring-blue-200">
+      <span class="text-3xl">🕳️</span><div class="flex-1"><div class="font-extrabold text-slate-800">งานเสาเข็มเจาะ</div><div class="text-xs text-slate-500">PO เหล็ก · รับ · จ่ายตามตำแหน่ง · คงเหลือ · รายงานเหล็ก</div>
       <span class="badge bg-emerald-100 text-emerald-700 mt-1">● ใช้งานอยู่</span></div></a>
     ${(DB.modules || []).map(m => m.url
       ? `<a href="${esc(m.url)}" target="_blank" rel="noopener" class="lift card p-4 flex gap-3 items-start"><span class="text-3xl">${esc(m.icon || '🔗')}</span><div class="flex-1 min-w-0"><div class="font-extrabold text-slate-800 flex items-center gap-1">${esc(m.name)}<i data-lucide="external-link" class="w-3.5 h-3.5 text-slate-400"></i></div><div class="text-xs text-slate-500">${esc(m.desc)}</div></div></a>`
@@ -569,6 +581,7 @@ const JOB_STATUS = { 'ยังไม่เริ่ม':'bg-slate-100 text-slat
 const diaOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/(DB|RB)\d+/) || [''])[0];
 const gradeOf = s => (String(s).toUpperCase().replace(/\s/g,'').match(/SD\d+|SR24/) || [''])[0];
 let JF = { q:'', wt:'', chip:'all', view:'table', zone:'' };
+const JSEL = new Set();
 
 const tplMode = name => ((DB.templates || []).find(t => t.template === name) || {}).mode === 'SET' ? 'SET' : 'BAR';
 const setKey = tpl => 'BARCUT|ชุดเหล็กดัด ' + tpl;
@@ -651,7 +664,8 @@ function setTxForm(id, type) {
 async function setTxSave(id, type) {
   const x = jobCalc()[id], j = x.job, k = Math.max(1, Math.round(n($('#st-n').value)));
   if (type === 'OUT' && x.recv - x.out < k && !confirm(`ฐานนี้รับชุดเหล็กแล้ว ${x.recv} ชุด เบิกไปแล้ว ${x.out} ชุด\nยืนยันเบิกต่อหรือไม่? (ระบบจะตรวจสต็อกรวมของชุดนี้อีกครั้ง)`)) return;
-  const payload = { type, date:$('#st-date').value, items:[{ itemKey:setKey(j.template), pcs:k, kgPer:x.setKg }], poNo:$('#st-po').value,
+  const pl = type === 'IN' ? DB.lines.find(l => l.jobId === id && l.category === 'BARCUT' && D.poMap[l.poNo] && (D.recv[l.lineId] || 0) < n(l.pcs)) : null;
+  const payload = { type, date:$('#st-date').value, items:[pl ? { lineId:pl.lineId, pcs:k } : { itemKey:setKey(j.template), pcs:k, kgPer:x.setKg }], poNo:$('#st-po').value,
     docNo:$('#st-doc').value, party: type === 'OUT' ? $('#st-party').value : '', location:j.location, jobId:id, note:$('#st-note').value, photos:PHOTOS };
   closeModal();
   const ok = await submit('saveTx', payload, type === 'IN' ? 'ยืนยันรับชุดเหล็ก' : 'ยืนยันเบิกชุดเหล็ก',
@@ -803,10 +817,43 @@ function viewJobs() {
         <button class="btn btn-pri text-sm py-1.5" onclick="openCreateJobs()"><i data-lucide="plus" class="w-4 h-4"></i>สร้างงาน</button></div>` : ''}
     </div>
     <div class="flex gap-2 overflow-x-auto scrollbar-hide mb-3">${chips}</div>
-    ${!list.length ? '<p class="text-sm text-slate-400">ไม่พบงานตามเงื่อนไข</p>' : JF.view === 'table' ? jobTable(list) : `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map(card).join('')}</div>`}`;
+    ${!list.length ? '<p class="text-sm text-slate-400">ไม่พบงานตามเงื่อนไข</p>' : JF.view === 'table' ? jobTable(list) : `<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map(card).join('')}</div>`}
+    ${JF.view === 'table' ? selBar() : ''}
+    ${JF.view === 'table' && !JSEL.size ? '<p class="text-xs text-slate-500 mt-2">💡 ติ๊กเลือกหลายฐาน (หรือติ๊กทั้งโซน) แล้วกด "ออก PO สั่งซื้อเหล็ก" / "ออก PO สั่งจ้าง" ได้เลย</p>' : ''}`;
 }
 
+let JLIST = [];
+function jsel(id, on) { on ? JSEL.add(id) : JSEL.delete(id); viewJobs(); icons(); }
+function jselIds(ids, on) { ids.split(';').forEach(id => on ? JSEL.add(id) : JSEL.delete(id)); viewJobs(); icons(); }
+function jselAll(on) { JLIST.forEach(x => on ? JSEL.add(x.job.jobId) : JSEL.delete(x.job.jobId)); viewJobs(); icons(); }
+function selBar() {
+  if (!JSEL.size) return '';
+  const J = jobCalc(), S = [...JSEL].map(id => J[id]).filter(Boolean);
+  const setN = S.filter(x => x.mode === 'SET').length;
+  return `<div class="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 lg:ml-32 z-30 bg-slate-900 text-white rounded-2xl shadow-2xl px-4 py-3 flex flex-wrap items-center gap-2 w-[94%] max-w-3xl">
+    <span class="font-bold">เลือก ${S.length} ฐาน</span><span class="text-xs text-slate-300">${S.slice(0,6).map(x => esc(x.job.location)).join(', ')}${S.length > 6 ? '…' : ''}</span>
+    <div class="ml-auto flex flex-wrap gap-2">
+      <button class="btn btn-pri text-sm py-1.5" onclick="poFromSel('BUY')" ${setN ? '' : 'disabled title="เลือกงานที่เป็นชุดเหล็กดัดสำเร็จ"'}><i data-lucide="shopping-cart" class="w-4 h-4"></i>ออก PO สั่งซื้อเหล็ก</button>
+      <button class="btn bg-violet-600 hover:bg-violet-700 text-white text-sm py-1.5" onclick="poFromSel('HIRE')"><i data-lucide="hard-hat" class="w-4 h-4"></i>ออก PO สั่งจ้าง</button>
+      <button class="btn bg-white/10 text-white text-sm py-1.5" onclick="JSEL.clear();viewJobs();icons()">ล้าง</button></div></div>`;
+}
+function poFromSel(type) {
+  const J = jobCalc(), S = [...JSEL].map(id => J[id]).filter(Boolean), g = {};
+  if (type === 'BUY') {
+    const skip = S.filter(x => x.mode !== 'SET');
+    S.filter(x => x.mode === 'SET').forEach(x => (g[x.job.template] ??= []).push(x.job.location));
+    if (skip.length) toast(`ข้าม ${skip.length} งานที่ไม่ใช่ชุดเหล็กดัด (เหล็กเส้นให้ออก PO ที่เมนู PO แบบปกติ)`, 'info');
+    const lines = Object.entries(g).map(([tpl, locs]) => ({ ...newLine('BARCUT'), tpl, locs:locs.join(', ') }));
+    openPOForm(null, { type:'BUY', lines });
+  } else {
+    S.forEach(x => (g[x.job.workType] ??= []).push(x.job.location));
+    const cons = [...new Set(S.map(x => x.job.contractor).filter(Boolean))];
+    const lines = Object.entries(g).map(([wt, locs]) => ({ ...newLine('HIRE'), wt, locs:locs.join(', ') }));
+    openPOForm(null, { type:'HIRE', lines, vendor: cons.length === 1 ? cons[0] : '' });
+  }
+}
 function jobTable(list) {
+  JLIST = list;
   const ok = (t, sub) => `<span class="inline-flex flex-col leading-tight"><span class="font-bold text-emerald-700">✓ ${t}</span>${sub ? `<span class="text-[11px] text-slate-500">${sub}</span>` : ''}</span>`;
   const no = t => `<span class="font-bold text-red-600">✗ ${t}</span>`;
   const wait = t => `<span class="text-slate-300">○ ${t || ''}</span>`;
@@ -818,8 +865,9 @@ function jobTable(list) {
     const recv = set ? (x.recv >= 1 ? ok('รับแล้ว') : x.poMat ? `<span class="font-bold text-amber-600">⏳ รอรับ</span>` : wait('—')) : wait();
     const out = set ? (x.out >= 1 ? ok('เบิกแล้ว', esc(j.contractor)) : x.recv >= 1 ? `<span class="font-bold text-blue-600">📦 อยู่ในสโตร์</span>` : wait('—'))
                     : `<span class="font-bold ${x.over ? 'text-red-600' : x.pct >= 100 ? 'text-emerald-700' : 'text-slate-700'}">${fmt(x.pct)}%</span><span class="text-[11px] text-slate-400"> ${fmt(x.outPcs)}/${fmt(x.boqPcs)} เส้น</span>`;
-    return `<tr class="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer" onclick="openJob('${esc(j.jobId)}')">
-      <td class="sticky left-0 bg-white px-3 py-2 font-extrabold text-slate-800 whitespace-nowrap">${esc(j.location)}</td>
+    const sel = JSEL.has(j.jobId);
+    return `<tr class="border-t border-slate-100 hover:bg-blue-50/60 cursor-pointer ${sel ? 'bg-blue-50' : ''}" onclick="openJob('${esc(j.jobId)}')">
+      <td class="sticky left-0 ${sel ? 'bg-blue-50' : 'bg-white'} px-3 py-2 font-extrabold text-slate-800 whitespace-nowrap"><label class="inline-flex items-center gap-2 cursor-pointer" onclick="event.stopPropagation()"><input type="checkbox" class="w-4 h-4 accent-blue-600" ${sel ? 'checked' : ''} onchange="jsel('${esc(j.jobId)}',this.checked)">${esc(j.location)}</label></td>
       <td class="px-2 text-slate-600 whitespace-nowrap">${set ? '🧰 ' : '🔩 '}${esc(j.template)}</td>
       <td class="px-2 text-right text-slate-600 whitespace-nowrap">${fmt(x.boqKg / 1000, 2)}</td>
       <td class="px-2 whitespace-nowrap">${x.poMat ? ok(esc(j.poMaterial)) : no('ยังไม่เปิด')}</td>
@@ -830,13 +878,13 @@ function jobTable(list) {
   };
   return `<div class="card overflow-hidden"><div class="overflow-auto max-h-[70vh]"><table class="w-full text-sm min-w-[860px]">
     <thead class="sticky top-0 z-10 bg-slate-800 text-white text-xs"><tr>
-      <th class="sticky left-0 bg-slate-800 text-left px-3 py-2.5">จุดงาน</th><th class="text-left px-2">ชุด / Template</th><th class="text-right px-2">ตัน</th>
+      <th class="sticky left-0 bg-slate-800 text-left px-3 py-2.5"><label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 accent-blue-400" ${list.length && list.every(x => JSEL.has(x.job.jobId)) ? 'checked' : ''} onchange="jselAll(this.checked)">จุดงาน</label></th><th class="text-left px-2">ชุด / Template</th><th class="text-right px-2">ตัน</th>
       <th class="text-left px-2">PO ซื้อเหล็ก</th><th class="text-left px-2">รับเหล็ก</th><th class="text-left px-2">เบิก / จ่าย</th><th class="text-left px-2">PO จ้าง ผรม.</th><th class="text-left px-2 pr-3">สถานะ</th></tr></thead>
     <tbody>${zoneOrder.map(z => {
       const G = groups[z], po = G.filter(x => x.poMat).length, lab = G.filter(x => x.poLab).length;
       const rc = G.filter(x => x.mode === 'SET' ? x.recv >= 1 : false).length, ot = G.filter(x => x.pct >= 100).length;
       const pct = (a) => `<span class="inline-block w-12 h-1.5 bg-white/40 rounded-full align-middle overflow-hidden"><span class="block h-full bg-emerald-400" style="width:${a / G.length * 100}%"></span></span>`;
-      return `<tr class="bg-blue-50 text-blue-900 text-xs font-bold"><td class="sticky left-0 bg-blue-50 px-3 py-1.5" colspan="2">📍 ${esc(z)} · ${G.length} ฐาน</td>
+      return `<tr class="bg-blue-50 text-blue-900 text-xs font-bold"><td class="sticky left-0 bg-blue-50 px-3 py-1.5" colspan="2"><label class="inline-flex items-center gap-2 cursor-pointer"><input type="checkbox" class="w-4 h-4 accent-blue-600" ${G.every(x => JSEL.has(x.job.jobId)) ? 'checked' : ''} onchange="jselIds('${G.map(x => esc(x.job.jobId)).join(';')}',this.checked)">📍 ${esc(z)} · ${G.length} ฐาน</label></td>
         <td class="text-right px-2">${fmt(G.reduce((a,x) => a + x.boqKg, 0) / 1000, 1)}</td>
         <td class="px-2">${po}/${G.length} ${pct(po)}</td><td class="px-2">${rc}/${G.length} ${pct(rc)}</td><td class="px-2">${ot}/${G.length} ${pct(ot)}</td><td class="px-2">${lab}/${G.length} ${pct(lab)}</td><td></td></tr>`
         + G.map(row).join('');
@@ -1026,6 +1074,465 @@ async function cjSave() {
 }
 
 
+const BP_SEED = {"pos":[{"poNo":"20260000403","poDate":"2026-01-03","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งาน Dynamic Test Dia 1.50 ม. 20 ต้น, Dia 1.20 ม. 2 ต้น","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 10 ม.","itemKey":"BP|DB12-10","pcs":20,"pcsUnit":"เส้น","poQty":177.6,"poUnit":"กก.","kgPerPcs":8.88,"unitPrice":21.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 10 ม.","itemKey":"BP|DB16-10","pcs":600,"pcsUnit":"เส้น","poQty":9468.0,"poUnit":"กก.","kgPerPcs":15.78,"unitPrice":21.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB20 ยาว 10 ม.","itemKey":"BP|DB20-10","pcs":880,"pcsUnit":"เส้น","poQty":21700.0,"poUnit":"กก.","kgPerPcs":24.66,"unitPrice":21.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB25 ยาว 10 ม.","itemKey":"BP|DB25-10-SD50","pcs":60,"pcsUnit":"เส้น","poQty":2311.8,"poUnit":"กก.","kgPerPcs":38.53,"unitPrice":21.4,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":1,"pcsUnit":"เที่ยว","poQty":1,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":22000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000129","poDate":"2026-01-14","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ 1.50 ม. \"เส้นเต็ม\"","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":16,"pcsUnit":"เส้น","poQty":170.5,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":21.6,"priceUnit":"กก.","detail":"P148-153 (6 ต้น)"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":144,"pcsUnit":"เส้น","poQty":2726.79,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":21.4,"priceUnit":"กก.","detail":"P148-153 (6 ต้น)"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":2268,"pcsUnit":"เส้น","poQty":24167.81,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":21.6,"priceUnit":"กก.","detail":"P154-162 (9 ต้น) เริ่มเข้า 20 ก.พ.69"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":828,"pcsUnit":"เส้น","poQty":15679.01,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":21.4,"priceUnit":"กก.","detail":"P154-162 (9 ต้น) เริ่มเข้า 20 ก.พ.69"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":4368,"pcsUnit":"เส้น","poQty":46545.41,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":21.6,"priceUnit":"กก.","detail":"P130-P147 (18 ต้น) เริ่มเข้า 5 เม.ย.69"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":1560,"pcsUnit":"เส้น","poQty":29540.16,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":21.4,"priceUnit":"กก.","detail":"P130-P147 (18 ต้น) เริ่มเข้า 5 เม.ย.69"},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":4,"pcsUnit":"เที่ยว","poQty":4,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":22000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000131","poDate":"2026-01-14","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ P136-P141, P148-153, P185-189 (17 ต้น) ยาว 42 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":952,"pcsUnit":"ท่อน","poQty":69114.73,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":1904,"pcsUnit":"ท่อน","poQty":120199.52,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":952,"pcsUnit":"ท่อน","poQty":60099.76,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":952,"pcsUnit":"ท่อน","poQty":72119.71,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 12 ม.","itemKey":"BP|T-BA-12","pcs":952,"pcsUnit":"ท่อน","poQty":72119.71,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":3808,"pcsUnit":"ตัว","poQty":3808,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":13,"pcsUnit":"เที่ยว","poQty":13,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":22000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000213","poDate":"2026-01-20","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ Static 1.5 NO.1,2 (2 ต้น) ยาว 42 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":28,"pcsUnit":"ท่อน","poQty":2032.79,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":56,"pcsUnit":"ท่อน","poQty":3535.28,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":28,"pcsUnit":"ท่อน","poQty":1767.64,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":28,"pcsUnit":"ท่อน","poQty":2121.17,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 12 ม.","itemKey":"BP|T-BA-12","pcs":28,"pcsUnit":"ท่อน","poQty":2121.17,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":112,"pcsUnit":"ตัว","poQty":112,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":2,"pcsUnit":"เที่ยว","poQty":2,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":22000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000215","poDate":"2026-01-20","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ P130-P135 (6 ต้น) ยาว 44 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":336,"pcsUnit":"ท่อน","poQty":24393.43,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":24.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":672,"pcsUnit":"ท่อน","poQty":42423.36,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":336,"pcsUnit":"ท่อน","poQty":21211.68,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":336,"pcsUnit":"ท่อน","poQty":25454.02,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":"⚠ ใน PO พิมพ์ \"Type B-A ยาว 12 m.\" แต่สัญลักษณ์ (----::) เป็น Type A — ตรวจกับต้นฉบับ"},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 12 ม.","itemKey":"BP|T-BA-12","pcs":336,"pcsUnit":"ท่อน","poQty":25454.02,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":1344,"pcsUnit":"ตัว","poQty":1344,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":5,"pcsUnit":"เที่ยว","poQty":5,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000216","poDate":"2026-01-20","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ P154-P162, P172 (10 ต้น) ยาว 45 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":560,"pcsUnit":"ท่อน","poQty":40655.72,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":24.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":1120,"pcsUnit":"ท่อน","poQty":70705.6,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":560,"pcsUnit":"ท่อน","poQty":35352.84,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":560,"pcsUnit":"ท่อน","poQty":42423.36,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 12 ม.","itemKey":"BP|T-BA-12","pcs":560,"pcsUnit":"ท่อน","poQty":42423.36,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":2240,"pcsUnit":"ตัว","poQty":2240,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":8,"pcsUnit":"เที่ยว","poQty":8,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000282","poDate":"2026-01-24","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ 1.50 ม. \"เส้นเต็ม\" P163-P171 (9 ต้น)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":2340,"pcsUnit":"เส้น","poQty":24935.04,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":21.6,"priceUnit":"กก.","detail":"P163-P171 (9 ต้น)"},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":936,"pcsUnit":"เส้น","poQty":17724.1,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":21.4,"priceUnit":"กก.","detail":"P163-P171 (9 ต้น)"}]},{"poNo":"20260000283","poDate":"2026-01-24","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ สั่งครั้งที่ 1 P163-171 (9 ต้น) ยาว 47 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":504,"pcsUnit":"ท่อน","poQty":36590.15,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":24.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":1008,"pcsUnit":"ท่อน","poQty":63635.04,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":504,"pcsUnit":"ท่อน","poQty":31817.52,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":23.3,"priceUnit":"กก.","detail":"⚠ ใน PO พิมพ์ \"Type A ยาว 10 m.\" แต่สัญลักษณ์ (:::---::) เป็น Type B-A — ตรวจกับต้นฉบับ"},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":504,"pcsUnit":"ท่อน","poQty":31817.52,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":"⚠ ใน PO พิมพ์ \"Type B-A ยาว 12 m.\" และน้ำหนัก 31,817.52 กก. เท่ากับท่อนยาว 10 ม. (ยาว 12 ม. ต้องเป็น 38,181.02) — ตรวจกับต้นฉบับ"},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 12 ม.","itemKey":"BP|T-BA-12","pcs":504,"pcsUnit":"ท่อน","poQty":38181.02,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":2016,"pcsUnit":"ตัว","poQty":2016,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":7,"pcsUnit":"เที่ยว","poQty":7,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260000397","poDate":"2026-02-02","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"งานเสาเข็มเจาะ P179-184 (6 ต้น) ยาว 37 ม./ต้น \"ต๊าป\"","lines":[{"category":"BP","spec":"DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.","itemKey":"BP|T-B-11.5","pcs":336,"pcsUnit":"ท่อน","poQty":24393.43,"poUnit":"กก.","kgPerPcs":72.5995,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 10 ม.","itemKey":"BP|T-A-10","pcs":672,"pcsUnit":"ท่อน","poQty":42423.36,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type B-A ยาว 10 ม.","itemKey":"BP|T-BA-10","pcs":336,"pcsUnit":"ท่อน","poQty":21211.68,"poUnit":"กก.","kgPerPcs":63.13,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"DB32 SD50 ต๊าป Type A ยาว 12 ม.","itemKey":"BP|T-A-12","pcs":336,"pcsUnit":"ท่อน","poQty":25454.02,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":22.3,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"Coupler 32 มม. Type B","itemKey":"BP|CPL-32B","pcs":1008,"pcsUnit":"ตัว","poQty":1008,"poUnit":"ตัว","kgPerPcs":0,"unitPrice":87,"priceUnit":"ตัว","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":4,"pcsUnit":"เที่ยว","poQty":4,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":22000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260001821","poDate":"2026-05-11","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"ใช้งานเสาเข็มเจาะ P130-169 เพิ่มจากงานยกเลิกเหล็กคอปเปอร์ (ครั้งที่ 1)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":4000,"pcsUnit":"เส้น","poQty":42624.0,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 10 ม.","itemKey":"BP|DB16-10","pcs":330,"pcsUnit":"เส้น","poQty":5207.4,"poUnit":"กก.","kgPerPcs":15.78,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":2204,"pcsUnit":"เส้น","poQty":41734.95,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB20 ยาว 10 ม.","itemKey":"BP|DB20-10","pcs":484,"pcsUnit":"เส้น","poQty":11935.44,"poUnit":"กก.","kgPerPcs":24.66,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB25 ยาว 10 ม.","itemKey":"BP|DB25-10-SD40","pcs":11,"pcsUnit":"เส้น","poQty":423.83,"poUnit":"กก.","kgPerPcs":38.53,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":2130,"pcsUnit":"เส้น","poQty":161360.28,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":9,"pcsUnit":"เที่ยว","poQty":9,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260002473","poDate":"2026-06-24","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"ใช้งานเสาเข็มเจาะ 1.50 ม. ต้น P130-P169 เปลี่ยนจากเหล็กคอปเปอร์ ครั้งที่ 2 (เปิดคุมยอด ทยอยเรียกเข้า)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":2000,"pcsUnit":"เส้น","poQty":21312.0,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.","itemKey":"BP|DB16-12","pcs":1487,"pcsUnit":"เส้น","poQty":28157.83,"poUnit":"กก.","kgPerPcs":18.936,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":5600,"pcsUnit":"เส้น","poQty":424233.6,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":16,"pcsUnit":"เที่ยว","poQty":16,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260003928","poDate":"2026-09-29","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"ใช้งานเสาเข็มเจาะ 1.50 ม. ต้น P130-P169 เปลี่ยนจากเหล็กคอปเปอร์ ครั้งที่ 3","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":420,"pcsUnit":"เส้น","poQty":31817.52,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":1,"pcsUnit":"เที่ยว","poQty":1,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260004061","poDate":"2026-10-10","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"เหล็กงาน Column โซน A (P164-189)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":2682,"pcsUnit":"เส้น","poQty":28579.4,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 10 ม.","itemKey":"BP|DB16-10","pcs":75,"pcsUnit":"เส้น","poQty":1183.5,"poUnit":"กก.","kgPerPcs":15.78,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB20 ยาว 10 ม.","itemKey":"BP|DB20-10","pcs":475,"pcsUnit":"เส้น","poQty":11713.5,"poUnit":"กก.","kgPerPcs":24.66,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":3,"pcsUnit":"เที่ยว","poQty":3,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260004063","poDate":"2026-10-10","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"เหล็กงาน Column โซน B (P130-163)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":3372,"pcsUnit":"เส้น","poQty":35932.04,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB16 ยาว 10 ม.","itemKey":"BP|DB16-10","pcs":96,"pcsUnit":"เส้น","poQty":1514.88,"poUnit":"กก.","kgPerPcs":15.78,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB20 ยาว 10 ม.","itemKey":"BP|DB20-10","pcs":608,"pcsUnit":"เส้น","poQty":14993.28,"poUnit":"กก.","kgPerPcs":24.66,"unitPrice":22.4,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":4,"pcsUnit":"เที่ยว","poQty":4,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260004064","poDate":"2026-10-10","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"เหล็กงานเสาเข็มเจาะ โซน A+B สั่งเหล็กครั้งที่ 2 (Non T # TATA)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":497,"pcsUnit":"เส้น","poQty":5296.04,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":4018,"pcsUnit":"เส้น","poQty":304387.61,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":11,"pcsUnit":"เที่ยว","poQty":11,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260004121","poDate":"2026-10-17","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"เหล็กงานเสาเข็มเจาะ โซน A+B สั่งเหล็กครั้งที่ 2 (Non T # TATA)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.","itemKey":"BP|DB12-12","pcs":600,"pcsUnit":"เส้น","poQty":6393.6,"poUnit":"กก.","kgPerPcs":10.656,"unitPrice":22.6,"priceUnit":"กก.","detail":""},{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":3600,"pcsUnit":"เส้น","poQty":272721.6,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":9,"pcsUnit":"เที่ยว","poQty":9,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]},{"poNo":"20260004122","poDate":"2026-10-17","vendor":"บริษัท เกียรติทยากร เมททัล จำกัด","remark":"เหล็กงานเสาเข็มเจาะ โซน A+B สั่งเหล็กครั้งที่ 2 (Non T # TATA)","lines":[{"category":"BP","spec":"เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.","itemKey":"BP|DB32-12","pcs":1092,"pcsUnit":"เส้น","poQty":82725.56,"poUnit":"กก.","kgPerPcs":75.756,"unitPrice":23.3,"priceUnit":"กก.","detail":""},{"category":"SERVICE","spec":"ค่าขนส่ง","itemKey":"","pcs":3,"pcsUnit":"เที่ยว","poQty":3,"poUnit":"เที่ยว","kgPerPcs":0,"unitPrice":25000,"priceUnit":"เที่ยว","detail":""}]}],"receipts":[{"poNo":"20260000403","line":1,"date":"2026-03-09","docNo":"IV6903035","pcs":20},{"poNo":"20260000403","line":2,"date":"2026-03-09","docNo":"IV6903035","pcs":480},{"poNo":"20260000403","line":3,"date":"2026-03-09","docNo":"IV6903035","pcs":880},{"poNo":"20260000403","line":4,"date":"2026-03-09","docNo":"IV6903035","pcs":60},{"poNo":"20260000403","line":2,"date":"2026-03-09","docNo":"IV6903039","pcs":120},{"poNo":"20260000129","line":1,"date":"2026-02-14","docNo":"IV6902077","pcs":16},{"poNo":"20260000129","line":3,"date":"2026-02-14","docNo":"IV6902077","pcs":2268},{"poNo":"20260000129","line":5,"date":"2026-02-14","docNo":"IV6902077","pcs":716},{"poNo":"20260000129","line":2,"date":"2026-02-17","docNo":"IV6902086","pcs":144},{"poNo":"20260000129","line":4,"date":"2026-02-17","docNo":"IV6902086","pcs":828},{"poNo":"20260000129","line":6,"date":"2026-02-17","docNo":"IV6902086","pcs":708},{"poNo":"20260000129","line":5,"date":"2026-03-09","docNo":"IV6903038","pcs":2226},{"poNo":"20260000129","line":6,"date":"2026-03-09","docNo":"IV6903038","pcs":315},{"poNo":"20260000129","line":5,"date":"2026-03-10","docNo":"IV6903046","pcs":652},{"poNo":"20260000129","line":6,"date":"2026-03-10","docNo":"IV6903046","pcs":537},{"poNo":"20260000131","line":1,"date":"2026-02-14","docNo":"IV6902073","pcs":56},{"poNo":"20260000131","line":2,"date":"2026-02-14","docNo":"IV6902073","pcs":112},{"poNo":"20260000131","line":3,"date":"2026-02-14","docNo":"IV6902073","pcs":56},{"poNo":"20260000131","line":4,"date":"2026-02-14","docNo":"IV6902073","pcs":56},{"poNo":"20260000131","line":5,"date":"2026-02-14","docNo":"IV6902073","pcs":56},{"poNo":"20260000131","line":6,"date":"2026-02-14","docNo":"IV6902073","pcs":224},{"poNo":"20260000131","line":1,"date":"2026-02-21","docNo":"IV6902100","pcs":56},{"poNo":"20260000131","line":2,"date":"2026-02-21","docNo":"IV6902100","pcs":112},{"poNo":"20260000131","line":3,"date":"2026-02-21","docNo":"IV6902100","pcs":56},{"poNo":"20260000131","line":4,"date":"2026-02-21","docNo":"IV6902100","pcs":56},{"poNo":"20260000131","line":5,"date":"2026-02-21","docNo":"IV6902100","pcs":56},{"poNo":"20260000131","line":6,"date":"2026-02-21","docNo":"IV6902100","pcs":224},{"poNo":"20260000131","line":2,"date":"2026-02-21","docNo":"IV6902101","pcs":112},{"poNo":"20260000131","line":1,"date":"2026-02-23","docNo":"IV6902104","pcs":56},{"poNo":"20260000131","line":3,"date":"2026-02-23","docNo":"IV6902104","pcs":56},{"poNo":"20260000131","line":4,"date":"2026-02-23","docNo":"IV6902104","pcs":56},{"poNo":"20260000131","line":5,"date":"2026-02-23","docNo":"IV6902104","pcs":56},{"poNo":"20260000131","line":6,"date":"2026-02-23","docNo":"IV6902104","pcs":224},{"poNo":"20260000131","line":1,"date":"2026-02-23","docNo":"IV6902105","pcs":56},{"poNo":"20260000131","line":2,"date":"2026-02-23","docNo":"IV6902105","pcs":112},{"poNo":"20260000131","line":3,"date":"2026-02-23","docNo":"IV6902105","pcs":56},{"poNo":"20260000131","line":4,"date":"2026-02-23","docNo":"IV6902105","pcs":56},{"poNo":"20260000131","line":5,"date":"2026-02-23","docNo":"IV6902105","pcs":56},{"poNo":"20260000131","line":6,"date":"2026-02-23","docNo":"IV6902105","pcs":224},{"poNo":"20260000131","line":1,"date":"2026-02-24","docNo":"IV6902107","pcs":56},{"poNo":"20260000131","line":2,"date":"2026-02-24","docNo":"IV6902107","pcs":112},{"poNo":"20260000131","line":3,"date":"2026-02-24","docNo":"IV6902107","pcs":56},{"poNo":"20260000131","line":4,"date":"2026-02-24","docNo":"IV6902107","pcs":56},{"poNo":"20260000131","line":5,"date":"2026-02-24","docNo":"IV6902107","pcs":56},{"poNo":"20260000131","line":6,"date":"2026-02-24","docNo":"IV6902107","pcs":224},{"poNo":"20260000213","line":1,"date":"2026-02-14","docNo":"IV6902074","pcs":14},{"poNo":"20260000213","line":2,"date":"2026-02-14","docNo":"IV6902074","pcs":28},{"poNo":"20260000213","line":3,"date":"2026-02-14","docNo":"IV6902074","pcs":14},{"poNo":"20260000213","line":4,"date":"2026-02-14","docNo":"IV6902074","pcs":14},{"poNo":"20260000213","line":5,"date":"2026-02-14","docNo":"IV6902074","pcs":14},{"poNo":"20260000213","line":6,"date":"2026-02-14","docNo":"IV6902074","pcs":56},{"poNo":"20260000215","line":1,"date":"2026-04-25","docNo":"IV6904053","pcs":56},{"poNo":"20260000215","line":2,"date":"2026-04-25","docNo":"IV6904053","pcs":112},{"poNo":"20260000215","line":3,"date":"2026-04-25","docNo":"IV6904053","pcs":56},{"poNo":"20260000215","line":4,"date":"2026-04-25","docNo":"IV6904053","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-25","docNo":"IV6904053","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-25","docNo":"IV6904053","pcs":224},{"poNo":"20260000215","line":2,"date":"2026-04-25","docNo":"IV6904054","pcs":112},{"poNo":"20260000215","line":1,"date":"2026-04-25","docNo":"IV6904055","pcs":56},{"poNo":"20260000215","line":3,"date":"2026-04-25","docNo":"IV6904055","pcs":56},{"poNo":"20260000215","line":4,"date":"2026-04-25","docNo":"IV6904055","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-25","docNo":"IV6904055","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-25","docNo":"IV6904055","pcs":224},{"poNo":"20260000215","line":1,"date":"2026-04-25","docNo":"IV6904056","pcs":56},{"poNo":"20260000215","line":2,"date":"2026-04-25","docNo":"IV6904056","pcs":112},{"poNo":"20260000215","line":3,"date":"2026-04-25","docNo":"IV6904056","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-25","docNo":"IV6904056","pcs":224},{"poNo":"20260000215","line":4,"date":"2026-04-27","docNo":"IV6904066","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-27","docNo":"IV6904066","pcs":56},{"poNo":"20260000215","line":1,"date":"2026-04-27","docNo":"IV6904067","pcs":56},{"poNo":"20260000215","line":2,"date":"2026-04-27","docNo":"IV6904067","pcs":112},{"poNo":"20260000215","line":3,"date":"2026-04-27","docNo":"IV6904067","pcs":56},{"poNo":"20260000215","line":4,"date":"2026-04-27","docNo":"IV6904067","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-27","docNo":"IV6904067","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-27","docNo":"IV6904067","pcs":224},{"poNo":"20260000215","line":1,"date":"2026-04-27","docNo":"IV6904068","pcs":56},{"poNo":"20260000215","line":2,"date":"2026-04-27","docNo":"IV6904068","pcs":112},{"poNo":"20260000215","line":3,"date":"2026-04-27","docNo":"IV6904068","pcs":56},{"poNo":"20260000215","line":4,"date":"2026-04-27","docNo":"IV6904068","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-27","docNo":"IV6904068","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-27","docNo":"IV6904068","pcs":224},{"poNo":"20260000215","line":2,"date":"2026-04-27","docNo":"IV6904069","pcs":112},{"poNo":"20260000215","line":1,"date":"2026-04-29","docNo":"IV6904084","pcs":56},{"poNo":"20260000215","line":3,"date":"2026-04-29","docNo":"IV6904084","pcs":56},{"poNo":"20260000215","line":4,"date":"2026-04-29","docNo":"IV6904084","pcs":56},{"poNo":"20260000215","line":5,"date":"2026-04-29","docNo":"IV6904084","pcs":56},{"poNo":"20260000215","line":6,"date":"2026-04-29","docNo":"IV6904084","pcs":224},{"poNo":"20260000216","line":4,"date":"2026-04-29","docNo":"IV6904075","pcs":56},{"poNo":"20260000216","line":5,"date":"2026-04-29","docNo":"IV6904075","pcs":56},{"poNo":"20260000216","line":1,"date":"2026-04-29","docNo":"IV6904083","pcs":56},{"poNo":"20260000216","line":2,"date":"2026-04-29","docNo":"IV6904083","pcs":112},{"poNo":"20260000216","line":3,"date":"2026-04-29","docNo":"IV6904083","pcs":56},{"poNo":"20260000216","line":6,"date":"2026-04-29","docNo":"IV6904083","pcs":224},{"poNo":"20260000282","line":1,"date":"2026-03-10","docNo":"IV6903046","pcs":774},{"poNo":"20260000283","line":1,"date":"2026-04-29","docNo":"IV6904074","pcs":56},{"poNo":"20260000283","line":2,"date":"2026-04-29","docNo":"IV6904074","pcs":112},{"poNo":"20260000283","line":3,"date":"2026-04-29","docNo":"IV6904074","pcs":56},{"poNo":"20260000283","line":4,"date":"2026-04-29","docNo":"IV6904074","pcs":56},{"poNo":"20260000283","line":5,"date":"2026-04-29","docNo":"IV6904074","pcs":56},{"poNo":"20260000283","line":6,"date":"2026-04-29","docNo":"IV6904074","pcs":224},{"poNo":"20260000283","line":1,"date":"2026-04-29","docNo":"IV6904076","pcs":56},{"poNo":"20260000283","line":2,"date":"2026-04-29","docNo":"IV6904076","pcs":112},{"poNo":"20260000283","line":3,"date":"2026-04-29","docNo":"IV6904076","pcs":56},{"poNo":"20260000283","line":4,"date":"2026-04-29","docNo":"IV6904076","pcs":56},{"poNo":"20260000283","line":5,"date":"2026-04-29","docNo":"IV6904076","pcs":56},{"poNo":"20260000283","line":6,"date":"2026-04-29","docNo":"IV6904076","pcs":224},{"poNo":"20260000397","line":1,"date":"2026-03-09","docNo":"IV6903033","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-09","docNo":"IV6903033","pcs":112},{"poNo":"20260000397","line":3,"date":"2026-03-09","docNo":"IV6903033","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-09","docNo":"IV6903033","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-09","docNo":"IV6903033","pcs":168},{"poNo":"20260000397","line":1,"date":"2026-03-09","docNo":"IV6903034","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-09","docNo":"IV6903034","pcs":112},{"poNo":"20260000397","line":1,"date":"2026-03-11","docNo":"IV6903051","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-11","docNo":"IV6903051","pcs":112},{"poNo":"20260000397","line":3,"date":"2026-03-11","docNo":"IV6903051","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-11","docNo":"IV6903051","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-11","docNo":"IV6903051","pcs":168},{"poNo":"20260000397","line":3,"date":"2026-03-11","docNo":"IV6903052","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-11","docNo":"IV6903052","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-11","docNo":"IV6903052","pcs":168},{"poNo":"20260000397","line":1,"date":"2026-03-12","docNo":"IV6903060","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-12","docNo":"IV6903060","pcs":112},{"poNo":"20260000397","line":3,"date":"2026-03-12","docNo":"IV6903060","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-12","docNo":"IV6903060","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-12","docNo":"IV6903060","pcs":168},{"poNo":"20260000397","line":1,"date":"2026-03-12","docNo":"IV6903061","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-12","docNo":"IV6903061","pcs":112},{"poNo":"20260000397","line":1,"date":"2026-03-14","docNo":"IV6903085","pcs":56},{"poNo":"20260000397","line":2,"date":"2026-03-14","docNo":"IV6903085","pcs":112},{"poNo":"20260000397","line":3,"date":"2026-03-14","docNo":"IV6903085","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-14","docNo":"IV6903085","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-14","docNo":"IV6903085","pcs":168},{"poNo":"20260000397","line":3,"date":"2026-03-14","docNo":"IV6903086","pcs":56},{"poNo":"20260000397","line":4,"date":"2026-03-14","docNo":"IV6903086","pcs":56},{"poNo":"20260000397","line":5,"date":"2026-03-14","docNo":"IV6903086","pcs":168},{"poNo":"20260001821","line":1,"date":"2026-05-14","docNo":"IV6905068","pcs":1400},{"poNo":"20260001821","line":3,"date":"2026-05-14","docNo":"IV6905068","pcs":600},{"poNo":"20260001821","line":6,"date":"2026-05-14","docNo":"IV6905068","pcs":75},{"poNo":"20260001821","line":1,"date":"2026-05-21","docNo":"IV6905095","pcs":600},{"poNo":"20260001821","line":3,"date":"2026-05-21","docNo":"IV6905095","pcs":400},{"poNo":"20260001821","line":6,"date":"2026-05-21","docNo":"IV6905095","pcs":244},{"poNo":"20260001821","line":6,"date":"2026-05-21","docNo":"IV6905096","pcs":428},{"poNo":"20260001821","line":6,"date":"2026-05-25","docNo":"IV6905104","pcs":400},{"poNo":"20260001821","line":1,"date":"2026-05-25","docNo":"IV6905105","pcs":1000},{"poNo":"20260001821","line":3,"date":"2026-05-25","docNo":"IV6905105","pcs":1000},{"poNo":"20260001821","line":1,"date":"2026-05-27","docNo":"IV6905124","pcs":1000},{"poNo":"20260001821","line":3,"date":"2026-05-27","docNo":"IV6905124","pcs":204},{"poNo":"20260001821","line":6,"date":"2026-05-27","docNo":"IV6905124","pcs":200},{"poNo":"20260001821","line":6,"date":"2026-05-27","docNo":"IV6905125","pcs":400},{"poNo":"20260001821","line":6,"date":"2026-05-29","docNo":"IV6905128","pcs":383},{"poNo":"20260001821","line":2,"date":"2026-06-04","docNo":"IV6906006","pcs":330},{"poNo":"20260001821","line":4,"date":"2026-06-04","docNo":"IV6906006","pcs":484},{"poNo":"20260001821","line":5,"date":"2026-06-04","docNo":"IV6906006","pcs":11},{"poNo":"20260003928","line":1,"date":"2026-09-30","docNo":"IV6909111","pcs":420},{"poNo":"20260004061","line":1,"date":"2026-10-17","docNo":"IV6910045","pcs":2332},{"poNo":"20260004061","line":3,"date":"2026-10-17","docNo":"IV6910045","pcs":300},{"poNo":"20260004061","line":2,"date":"2026-10-20","docNo":"IV6910049","pcs":75},{"poNo":"20260004061","line":3,"date":"2026-10-20","docNo":"IV6910049","pcs":175},{"poNo":"20260004061","line":1,"date":"2026-10-26","docNo":"IV6910068","pcs":350},{"poNo":"20260004063","line":1,"date":"2026-10-17","docNo":"IV6910043","pcs":1572},{"poNo":"20260004063","line":2,"date":"2026-10-17","docNo":"IV6910043","pcs":96},{"poNo":"20260004063","line":3,"date":"2026-10-17","docNo":"IV6910043","pcs":308},{"poNo":"20260004063","line":1,"date":"2026-10-20","docNo":"IV6910048","pcs":1800},{"poNo":"20260004063","line":3,"date":"2026-10-20","docNo":"IV6910048","pcs":300},{"poNo":"20260004064","line":2,"date":"2026-10-26","docNo":"IV6910067","pcs":151},{"poNo":"20260004064","line":1,"date":"2026-10-26","docNo":"IV6910067","pcs":227},{"poNo":"20260004064","line":2,"date":"2026-10-26","docNo":"IV6910070","pcs":340},{"poNo":"20260004121","line":2,"date":"2026-10-23","docNo":"IV6910076","pcs":420},{"poNo":"20260004121","line":1,"date":"2026-10-26","docNo":"IV6910069","pcs":600},{"poNo":"20260004121","line":2,"date":"2026-10-30","docNo":"IV6910076","pcs":420},{"poNo":"20260004121","line":2,"date":"2026-11-01","docNo":"SO6910077","pcs":420},{"poNo":"20260004121","line":2,"date":"2026-11-05","docNo":"IV6911024","pcs":150},{"poNo":"20260004121","line":2,"date":"2026-11-06","docNo":"IV6911031","pcs":150},{"poNo":"20260004121","line":2,"date":"2026-12-02","docNo":"6236","pcs":400},{"poNo":"20260004121","line":2,"date":"2026-12-04","docNo":"6240","pcs":340},{"poNo":"20260004122","line":1,"date":"2026-10-22","docNo":"IV6910057","pcs":420},{"poNo":"20260004122","line":1,"date":"2026-10-23","docNo":"SO6910074","pcs":420},{"poNo":"20260004122","line":1,"date":"2026-11-19","docNo":"6228","pcs":340}]};
+
+/* ===================== งานเสาเข็มเจาะ (Bored Pile) ===================== */
+const isBP = p => p?.module === 'BP';
+const BP_NAMES = {
+  'T-B-11.5':'DB32 SD50 ตัดต๊าป Type B ยาว 11.50 ม.', 'T-A-10':'DB32 SD50 ต๊าป Type A ยาว 10 ม.', 'T-BA-10':'DB32 SD50 ต๊าป Type B-A ยาว 10 ม.',
+  'T-A-12':'DB32 SD50 ต๊าป Type A ยาว 12 ม.', 'T-BA-12':'DB32 SD50 ต๊าป Type B-A ยาว 12 ม.', 'CPL-32B':'Coupler 32 มม. Type B',
+  'DB32-12':'เหล็กข้ออ้อย SD50 DB32 ยาว 12 ม.', 'DB12-12':'เหล็กข้ออ้อย SD40 DB12 ยาว 12 ม.', 'DB12-10':'เหล็กข้ออ้อย SD40 DB12 ยาว 10 ม.',
+  'DB16-12':'เหล็กข้ออ้อย SD40 DB16 ยาว 12 ม.', 'DB16-10':'เหล็กข้ออ้อย SD40 DB16 ยาว 10 ม.', 'DB20-10':'เหล็กข้ออ้อย SD40 DB20 ยาว 10 ม.',
+  'DB25-10-SD40':'เหล็กข้ออ้อย SD40 DB25 ยาว 10 ม.', 'DB25-10-SD50':'เหล็กข้ออ้อย SD50 DB25 ยาว 10 ม.'
+};
+const BP_ORDER = ['T-B-','T-A-10','T-BA-10','T-A-12','T-BA-12','CPL','DB32','DB25','DB20','DB16','DB12'];
+const bpCode = key => String(key || '').replace(/^BP\|/, '');
+const bpGroup = code => /^T-/.test(code) ? 'เหล็กต๊าป (ตัดสำเร็จ)' : /^CPL/.test(code) ? 'อุปกรณ์ (Coupler)' : 'เหล็กเส้นเต็ม';
+const bpRank = code => { const i = BP_ORDER.findIndex(p => code.startsWith(p)); return (i < 0 ? 99 : i) * 100 + (parseFloat((code.match(/-(\d+(\.\d+)?)/) || [])[1]) || 0); };
+function locLabel(code) { const m = String(code || '').match(/^P(\d+)(-[LR])?$/); return m ? `P03-${m[1]}${m[2] || ''}` : (code || ''); }
+const locZone = code => (DB.locations.find(l => l.code === code) || {}).zone || '';
+const tons = kg => fmt(n(kg) / 1000, 2);
+
+function bpItems() {
+  return Object.values(D.items).filter(i => i.cat === 'BP').map(i => ({ ...i, code:bpCode(i.key) })).sort((a,b) => bpRank(a.code) - bpRank(b.code));
+}
+function bpPOs() { return DB.po.filter(isBP).sort((a,b) => (b.poDate||'').localeCompare(a.poDate||'') || b.poNo.localeCompare(a.poNo)); }
+function bpPOCalc(p) {
+  const lines = D.poStat[p.poNo]?.lines || [], mat = lines.filter(l => l.category === 'BP');
+  const ordKg = mat.reduce((a,l) => a + n(l.pcs) * n(l.kgPerPcs), 0);
+  const tx = DB.tx.filter(t => t.poNo === p.poNo && t.type === 'IN');
+  const rcvKg = tx.reduce((a,t) => a + n(t.kg), 0);
+  const left = mat.map(l => Math.max(0, n(l.pcs) - (D.recv[l.lineId] || 0)));
+  const over = mat.some(l => (D.recv[l.lineId] || 0) > n(l.pcs));
+  return { lines, mat, ordKg, rcvKg, tx, leftPcs:left.reduce((a,b) => a + b, 0), leftKg: mat.reduce((a,l,i) => a + left[i] * n(l.kgPerPcs), 0),
+    pct: ordKg ? Math.min(100, rcvKg / ordKg * 100) : 0, done: mat.length && left.every(x => x <= 0), over };
+}
+
+/* ---------- 1) คงเหลือ / ภาพรวม ---------- */
+function viewBPStock() {
+  const its = bpItems(), pos = bpPOs();
+  const bpTx = DB.tx.filter(t => t.category === 'BP');
+  const sumKg = ty => bpTx.filter(t => t.type === ty).reduce((a,t) => a + n(t.kg), 0);
+  const ordKg = pos.reduce((a,p) => a + bpPOCalc(p).ordKg, 0), inKg = sumKg('IN'), outKg = sumKg('OUT') - sumKg('RETURN'), adjKg = sumKg('ADJ');
+  const stockKg = its.reduce((a,i) => a + i.stock * i.kgPer, 0), pendKg = pos.reduce((a,p) => a + bpPOCalc(p).leftKg, 0);
+  if (!pos.length) {
+    $('#view').innerHTML = `<div class="card p-6 text-center max-w-xl mx-auto"><div class="text-5xl mb-2">🕳️</div>
+      <h3 class="text-lg font-extrabold text-slate-800">งานเสาเข็มเจาะ — ยังไม่มี PO</h3>
+      <p class="text-sm text-slate-500 mt-1 mb-4">เริ่มจากนำเข้า PO เหล็กเข็มเจาะ (ให้ AI อ่าน PDF) หรือนำเข้าข้อมูลตั้งต้น 17 PO พร้อมประวัติรับเหล็ก</p>
+      <div class="flex flex-wrap gap-2 justify-center"><button class="btn btn-pri" onclick="go('bppo')"><i data-lucide="file-input" class="w-4 h-4"></i>ไปที่ PO & รับเหล็ก</button></div></div>`;
+    return;
+  }
+  const kpi = (v, l, c, sub='') => `<div class="card p-3"><div class="text-2xl font-extrabold ${c}">${v}</div><div class="text-xs font-semibold text-slate-500">${l}</div>${sub ? `<div class="text-[11px] text-slate-400">${sub}</div>` : ''}</div>`;
+  const groups = {}; its.forEach(i => (groups[bpGroup(i.code)] ??= []).push(i));
+  const rows = Object.entries(groups).map(([g, L]) => `<tr class="bg-slate-50 text-xs font-bold text-slate-600"><td colspan="9" class="px-3 py-1.5">${g}</td></tr>` + L.map(i => `
+    <tr class="border-t border-slate-100"><td class="px-3 py-2 font-bold text-slate-800 whitespace-nowrap">${esc(i.code)}</td><td class="px-2">${esc(i.spec)}</td>
+      <td class="px-2 text-right">${fmt(i.ordered)}</td><td class="px-2 text-right text-emerald-700">${fmt(i.in)}</td><td class="px-2 text-right ${i.pending ? 'text-amber-700 font-bold' : 'text-slate-300'}">${fmt(i.pending)}</td>
+      <td class="px-2 text-right text-orange-700">${fmt(i.out - i.ret)}</td><td class="px-2 text-right"><span class="text-lg font-extrabold ${i.stock < 0 ? 'text-red-600' : i.stock ? 'text-blue-800' : 'text-slate-300'}">${fmt(i.stock)}</span> <span class="text-[11px] text-slate-400">${esc(i.unit)}</span></td>
+      <td class="px-2 pr-3 text-right text-slate-600">${i.kgPer ? tons(i.stock * i.kgPer) : '-'}</td></tr>`).join('')).join('');
+  // จ่ายตามโซน
+  const z = {};
+  bpTx.filter(t => t.type === 'OUT' || t.type === 'RETURN').forEach(t => {
+    const zone = locZone(t.location) || 'ไม่ระบุโซน', sign = t.type === 'OUT' ? 1 : -1;
+    const Z = z[zone] ??= { zone, kg:0, locs:{} };
+    Z.kg += sign * n(t.kg); const L = Z.locs[t.location || '-'] ??= { kg:0, n:0 }; L.kg += sign * n(t.kg); L.n++;
+  });
+  const zones = Object.values(z).sort((a,b) => a.zone.localeCompare(b.zone, 'th'));
+  $('#view').innerHTML = `
+    <div class="flex flex-wrap gap-2 mb-4">
+      <button class="btn btn-grn" onclick="go('bppo')"><i data-lucide="package-plus" class="w-4 h-4"></i>รับเหล็กเข้า (ตาม PO)</button>
+      <button class="btn btn-org" onclick="go('bpout')"><i data-lucide="package-minus" class="w-4 h-4"></i>จ่ายเหล็ก</button></div>
+    <div class="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-4">
+      ${kpi(pos.length, 'PO เหล็กเข็มเจาะ', 'text-slate-800')}
+      ${kpi(tons(ordKg), 'สั่งตาม PO (ตัน)', 'text-slate-800')}
+      ${kpi(tons(inKg), 'รับแล้ว (ตัน)', 'text-emerald-700', fmt(ordKg ? inKg / ordKg * 100 : 0) + '% ของที่สั่ง')}
+      ${kpi(tons(pendKg), 'ค้างรับจาก PO (ตัน)', pendKg ? 'text-amber-600' : 'text-slate-400')}
+      ${kpi(tons(outKg), 'จ่ายไปใช้แล้ว (ตัน)', 'text-orange-600')}
+      ${kpi(tons(stockKg), 'คงเหลือในสต็อก (ตัน)', 'text-blue-700')}
+    </div>
+    <div class="grid lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 card overflow-hidden"><div class="px-4 pt-3 pb-2 font-extrabold text-slate-800">📦 เหล็กคงเหลือในสต็อก (เข็มเจาะ)</div>
+        <div class="overflow-x-auto"><table class="w-full text-sm min-w-[640px]"><thead class="bg-slate-800 text-white text-xs"><tr>
+          <th class="text-left px-3 py-2">รหัส</th><th class="text-left px-2">รายการ</th><th class="text-right px-2">สั่ง</th><th class="text-right px-2">รับแล้ว</th><th class="text-right px-2">ค้างรับ</th><th class="text-right px-2">จ่ายแล้ว</th><th class="text-right px-2">คงเหลือ</th><th class="text-right px-2 pr-3">ตัน</th></tr></thead>
+          <tbody>${rows}</tbody></table></div></div>
+      <div class="space-y-4">
+        <div class="card p-4"><h3 class="font-extrabold text-slate-800 mb-2">📍 จ่ายไปใช้ตามโซน</h3>
+          ${zones.length ? zones.map(Z => `<details class="border-t border-slate-100 first:border-0 py-1.5"><summary class="flex justify-between cursor-pointer text-sm"><b>${esc(Z.zone)}</b><span>${tons(Z.kg)} ตัน · ${Object.keys(Z.locs).length} จุด</span></summary>
+            <div class="pl-3 mt-1 space-y-0.5">${Object.entries(Z.locs).sort((a,b) => a[0].localeCompare(b[0], 'th', { numeric:true })).map(([l, v]) => `<div class="flex justify-between text-xs text-slate-600"><span>${esc(locLabel(l))}</span><span>${tons(v.kg)} ตัน</span></div>`).join('')}</div></details>`).join('') : '<p class="text-sm text-slate-400">ยังไม่มีการจ่าย</p>'}</div>
+        <div class="card p-4"><h3 class="font-extrabold text-slate-800 mb-1">🕘 ล่าสุด</h3>
+          ${bpTx.slice().sort((a,b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0,10).map(t => `<div class="flex items-center gap-2 py-1.5 text-sm border-t border-slate-100 first:border-0">
+            <span class="badge ${TYPE[t.type].cls}">${TYPE[t.type].name}</span><span class="flex-1 truncate"><span class="text-[11px] text-slate-400">${thDate(t.date)}</span> ${esc(bpCode(t.itemKey))}${t.location ? ' → ' + esc(locLabel(t.location)) : ''}</span><b>${fmt(t.pcs)}</b></div>`).join('') || '<p class="text-sm text-slate-400">-</p>'}</div>
+      </div></div>`;
+}
+
+/* ---------- 2) PO & รับเหล็ก ---------- */
+let BPF = { q:'', st:'' };
+function viewBPPO() {
+  const pos = bpPOs();
+  const seedMissing = typeof BP_SEED !== 'undefined' ? BP_SEED.pos.filter(s => !DB.po.some(p => p.poNo === s.poNo)).length : 0;
+  const list = pos.map(p => ({ p, c:bpPOCalc(p) })).filter(({ p, c }) => (!BPF.st || (BPF.st === 'open' ? !c.done : c.done))
+    && (!BPF.q || [p.poNo, p.remark, p.vendor].join(' ').toLowerCase().includes(BPF.q.toLowerCase())));
+  const rows = list.map(({ p, c }) => `<tr class="border-t border-slate-100 hover:bg-blue-50/50 cursor-pointer" onclick="bpPODetail('${esc(p.poNo)}')">
+      <td class="px-3 py-2 whitespace-nowrap"><div class="font-extrabold text-slate-800">${esc(p.poNo)}</div><div class="text-[11px] text-slate-400">${thDate(p.poDate)}</div></td>
+      <td class="px-2 text-xs text-slate-600 max-w-[360px]"><div class="line-clamp-2">${esc(p.remark)}</div></td>
+      <td class="px-2 text-right whitespace-nowrap">${tons(c.ordKg)}</td>
+      <td class="px-2 text-right whitespace-nowrap text-emerald-700 font-bold">${tons(c.rcvKg)}</td>
+      <td class="px-2 text-right whitespace-nowrap ${c.leftKg ? 'text-amber-700 font-bold' : 'text-slate-300'}">${c.leftKg ? tons(c.leftKg) : '-'}</td>
+      <td class="px-2 w-32"><div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${c.over ? 'bg-red-500' : c.done ? 'bg-emerald-500' : 'bg-blue-500'}" style="width:${c.pct}%"></div></div>
+        <div class="text-[11px] ${c.over ? 'text-red-600 font-bold' : 'text-slate-500'}">${c.over ? '⚠ รับเกิน PO' : c.done ? 'รับครบ' : fmt(c.pct) + '%'}</div></td>
+      <td class="px-2 pr-3 whitespace-nowrap text-right" onclick="event.stopPropagation()">
+        ${!c.done ? `<button class="btn btn-grn text-xs px-2 py-1.5" onclick="bpReceive('${esc(p.poNo)}')"><i data-lucide="package-plus" class="w-3.5 h-3.5"></i>รับเหล็ก</button>` : ''}
+        <button class="btn btn-gh text-xs px-2 py-1.5" onclick="bpReportDialog('${esc(p.poNo)}')" ${c.tx.length ? '' : 'disabled'}><i data-lucide="printer" class="w-3.5 h-3.5"></i>รายงาน</button></td></tr>`).join('');
+  $('#view').innerHTML = `
+    <div class="flex flex-wrap items-center gap-2 mb-3">
+      <input class="fld max-w-[220px] py-1.5 text-sm" placeholder="ค้นหา เลข PO / งาน" value="${esc(BPF.q)}" onchange="BPF.q=this.value;viewBPPO();icons()">
+      <div class="seg flex gap-1 bg-slate-200/70 p-1 rounded-xl">${[['','ทั้งหมด'],['open','ค้างรับ'],['done','รับครบ']].map(([k,l]) => `<button class="${BPF.st===k?'on':''} px-3 text-sm whitespace-nowrap" onclick="BPF.st='${k}';viewBPPO();icons()">${l}</button>`).join('')}</div>
+      <div class="ml-auto flex flex-wrap gap-2">
+        ${isAdmin() && seedMissing ? `<button class="btn btn-gh text-sm" onclick="bpImportSeed()"><i data-lucide="database" class="w-4 h-4"></i>นำเข้าข้อมูลตั้งต้น (${seedMissing} PO)</button>` : ''}
+        <label class="btn bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white cursor-pointer"><i data-lucide="sparkles" class="w-4 h-4"></i>แนบ PO (PDF) ให้ AI อ่าน<input type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="bpAiRead(this)"></label>
+        <button class="btn btn-gh" onclick="bpPOForm()"><i data-lucide="plus" class="w-4 h-4"></i>กรอก PO เอง</button></div></div>
+    ${pos.length ? `<div class="card overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-sm min-w-[820px]">
+      <thead class="bg-slate-800 text-white text-xs"><tr><th class="text-left px-3 py-2.5">PO</th><th class="text-left px-2">ใช้กับงาน</th><th class="text-right px-2">สั่ง (ตัน)</th><th class="text-right px-2">รับแล้ว (ตัน)</th><th class="text-right px-2">คงเหลือจาก PO (ตัน)</th><th class="text-left px-2">ความคืบหน้า</th><th class="px-2 pr-3"></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="p-4 text-sm text-slate-400">ไม่พบ PO ตามเงื่อนไข</td></tr>'}</tbody></table></div>
+      <div class="px-3 py-2 text-[11px] text-slate-500 border-t border-slate-100">แตะแถวเพื่อดูรายการใน PO · ประวัติรับ · คงเหลือรายรายการ</div></div>`
+      : emptyState('ยังไม่มี PO เหล็กเข็มเจาะ', 'แนบไฟล์ PO (PDF) ให้ AI อ่าน หรือนำเข้าข้อมูลตั้งต้น', '', '')}`;
+}
+function bpPODetail(poNo) {
+  const p = DB.po.find(x => x.poNo === poNo); if (!p) return;
+  const c = bpPOCalc(p);
+  const lines = c.lines.map((l, i) => {
+    const got = D.recv[l.lineId] || 0, svc = l.category !== 'BP', left = n(l.pcs) - got;
+    return `<tr class="border-t border-slate-100 ${svc ? 'text-slate-400' : ''}"><td class="py-1.5 pr-2 text-center">${i + 1}</td><td class="pr-2">${esc(l.spec)}${l.detail ? `<div class="text-[11px] text-amber-700">${esc(l.detail)}</div>` : ''}</td>
+      <td class="text-right whitespace-nowrap">${fmt(l.pcs)} ${esc(l.pcsUnit)}</td><td class="text-right">${svc ? '–' : `<b class="text-emerald-700">${fmt(got)}</b>`}</td>
+      <td class="text-right font-bold ${svc ? '' : left < 0 ? 'text-red-600' : left ? 'text-amber-700' : 'text-emerald-600'}">${svc ? '–' : left ? fmt(left) : '✓'}</td>
+      <td class="text-right text-slate-500 whitespace-nowrap">${l.unitPrice !== '' && l.unitPrice !== undefined ? fmt(l.unitPrice, 2) + '/' + esc(l.priceUnit) : '-'}</td></tr>`;
+  }).join('');
+  const rec = c.tx.slice().sort((a,b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).map(t => `<tr class="border-t border-slate-100">
+      <td class="py-1.5 pr-2 whitespace-nowrap">${thDate(t.date)}</td><td class="pr-2 whitespace-nowrap">${esc(t.docNo) || '-'}</td><td class="pr-2">${esc(bpCode(t.itemKey))}</td>
+      <td class="text-right">${fmt(t.pcs)}</td><td class="text-right text-slate-500">${fmt(t.kg, 1)}</td>
+      <td class="text-right whitespace-nowrap">${(t.photos || '').split(' ').filter(Boolean).map((u, i) => `<a href="${esc(u)}" target="_blank" class="text-blue-600 underline text-xs">รูป${i + 1}</a>`).join(' ')}
+        <button class="ml-1 text-slate-300 hover:text-red-500" onclick="closeModal();delTx('${esc(t.txId)}')"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button></td></tr>`).join('');
+  openModal(`<div class="flex items-start justify-between gap-2 mb-2"><div><h3 class="text-xl font-extrabold text-slate-800">PO ${esc(p.poNo)}</h3>
+      <p class="text-xs text-slate-500">${thDate(p.poDate, true)} · ${esc(p.vendor)}</p><p class="text-sm text-slate-700 mt-1">${esc(p.remark)}</p></div>
+      <button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <div class="grid grid-cols-3 gap-2 text-center mb-3">
+      <div class="bg-slate-50 rounded-xl p-2"><div class="font-extrabold">${tons(c.ordKg)}</div><div class="text-[11px] text-slate-500">สั่ง (ตัน)</div></div>
+      <div class="bg-emerald-50 rounded-xl p-2"><div class="font-extrabold text-emerald-700">${tons(c.rcvKg)}</div><div class="text-[11px] text-slate-500">รับแล้ว (ตัน)</div></div>
+      <div class="bg-amber-50 rounded-xl p-2"><div class="font-extrabold text-amber-700">${tons(c.leftKg)}</div><div class="text-[11px] text-slate-500">คงเหลือจาก PO (ตัน)</div></div></div>
+    <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-[11px] text-slate-400 text-right"><th class="text-center">#</th><th class="text-left">รายการ</th><th>สั่ง</th><th>รับแล้ว</th><th>คงเหลือ</th><th>ราคา</th></tr></thead><tbody>${lines}</tbody></table></div>
+    <div class="flex flex-wrap gap-2 my-3">
+      ${!c.done ? `<button class="btn btn-grn" onclick="bpReceive('${esc(p.poNo)}')"><i data-lucide="package-plus" class="w-4 h-4"></i>รับเหล็ก PO นี้</button>` : ''}
+      <button class="btn btn-gh" onclick="bpReportDialog('${esc(p.poNo)}')" ${c.tx.length ? '' : 'disabled'}><i data-lucide="printer" class="w-4 h-4"></i>พิมพ์รายงานเหล็ก</button>
+      ${p.fileUrl ? p.fileUrl.split(' ').filter(Boolean).map((u,i) => `<a class="btn btn-gh" href="${esc(u)}" target="_blank"><i data-lucide="paperclip" class="w-4 h-4"></i>ไฟล์ PO${i ? ' ' + (i+1) : ''}</a>`).join('') : ''}
+      <button class="btn btn-gh ml-auto" onclick="closeModal();delPO('${esc(p.poNo)}')"><i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i></button></div>
+    <h4 class="font-bold text-slate-700 text-sm mb-1">ประวัติรับเหล็ก (${c.tx.length})</h4>
+    <div class="max-h-64 overflow-auto"><table class="w-full text-xs"><thead><tr class="text-slate-400 text-right"><th class="text-left">วันที่</th><th class="text-left">ใบส่งของ</th><th class="text-left">รหัส</th><th>จำนวน</th><th>กก.</th><th></th></tr></thead><tbody>${rec || '<tr><td colspan="6" class="text-slate-400 py-2">ยังไม่มีการรับ</td></tr>'}</tbody></table></div>`, true);
+}
+function bpReceive(poNo) {
+  const p = DB.po.find(x => x.poNo === poNo), c = bpPOCalc(p);
+  PHOTOS = [];
+  openModal(`<div class="flex items-start justify-between gap-2 mb-3"><div><h3 class="text-lg font-extrabold text-emerald-700">📥 รับเหล็ก · PO ${esc(poNo)}</h3><p class="text-xs text-slate-500">${esc(p.remark)}</p></div>
+      <button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <div class="grid grid-cols-2 gap-3 mb-3">
+      <div><label class="lbl">วันที่รับ *</label><input id="br-date" type="date" class="fld" value="${today()}"></div>
+      <div><label class="lbl">เลขที่ใบส่งของ / Invoice *</label><input id="br-doc" class="fld" placeholder="IV69xxxxx"></div>
+      <div><label class="lbl">ทะเบียนรถ</label><input id="br-truck" class="fld"></div>
+      <div><label class="lbl">หมายเหตุ</label><input id="br-note" class="fld"></div></div>
+    <div class="space-y-2">${c.mat.map(l => { const got = D.recv[l.lineId] || 0, left = Math.max(0, n(l.pcs) - got);
+      return `<div class="border border-slate-200 rounded-xl p-2.5 ${left ? '' : 'opacity-50'}"><div class="flex justify-between gap-2 text-sm"><b>${esc(l.spec)}</b>
+        <span class="text-xs text-slate-500 whitespace-nowrap">สั่ง ${fmt(l.pcs)} · รับแล้ว ${fmt(got)} · <b class="text-amber-700">เหลือ ${fmt(left)}</b> ${esc(l.pcsUnit)}</span></div>
+        <div class="flex items-center gap-2 mt-1.5"><input type="number" inputmode="decimal" min="0" step="any" class="fld br-qty text-right font-bold" data-line="${esc(l.lineId)}" data-left="${left}" data-kg="${n(l.kgPerPcs)}" placeholder="0" oninput="bpRcvCalc()">
+          <span class="text-sm w-10">${esc(l.pcsUnit)}</span>${left ? `<button type="button" class="btn btn-gh text-xs px-2" onclick="this.parentNode.querySelector('input').value=${left};bpRcvCalc()">รับครบ</button>` : ''}<span class="br-kg text-xs text-slate-500 w-24 text-right"></span></div></div>`; }).join('')}</div>
+    <div class="mt-3">${photoBox(true)}</div>
+    <button class="btn btn-grn btn-save w-full mt-3 py-3" onclick="bpRcvSave('${esc(poNo)}')"><i data-lucide="check-circle" class="w-5 h-5"></i>บันทึกรับเหล็ก</button>`, true);
+  drawPhotos();
+}
+function bpRcvCalc() {
+  document.querySelectorAll('.br-qty').forEach(i => { const box = i.parentNode.querySelector('.br-kg'), q = n(i.value);
+    box.innerHTML = q ? (q > n(i.dataset.left) ? '<b class="text-red-600">⚠ เกิน PO</b> ' : '') + fmt(q * n(i.dataset.kg), 1) + ' กก.' : ''; });
+}
+async function bpRcvSave(poNo) {
+  const items = [...document.querySelectorAll('.br-qty')].filter(i => n(i.value) > 0).map(i => ({ lineId:i.dataset.line, pcs:n(i.value), left:n(i.dataset.left) }));
+  if (!items.length) return toast('ใส่จำนวนที่รับอย่างน้อย 1 รายการ', 'err');
+  if (!$('#br-doc').value.trim()) return toast('ใส่เลขที่ใบส่งของ (ใช้ในรายงานเหล็ก)', 'err');
+  if (!PHOTOS.length) return toast('แนบรูปรับเหล็กอย่างน้อย 1 รูป', 'err');
+  if (items.some(i => i.pcs > i.left) && !confirm('มีรายการที่รับเกินยอดคงเหลือใน PO ยืนยันบันทึก?')) return;
+  const date = $('#br-date').value, lmap = Object.fromEntries(DB.lines.map(l => [l.lineId, l]));
+  const payload = { type:'IN', date, docNo:$('#br-doc').value.trim(), truck:$('#br-truck').value, note:$('#br-note').value, photos:PHOTOS, items:items.map(({lineId,pcs}) => ({lineId,pcs})) };
+  const sum = `<b>PO ${esc(poNo)}</b> · ${thDate(date, true)} · ใบส่งของ ${esc(payload.docNo)}<br>` + items.map(i => `• ${esc(lmap[i.lineId].spec)} <b>${fmt(i.pcs)} ${esc(lmap[i.lineId].pcsUnit)}</b>`).join('<br>') + `<br>📷 ${PHOTOS.length} รูป`;
+  closeModal();
+  const ok = await submit('saveTx', payload, 'ยืนยันรับเหล็ก', sum, 'บันทึกรับเหล็กแล้ว ✅');
+  if (ok) { PHOTOS = []; if (confirm('พิมพ์รายงานเหล็ก (ขอเสนอค่าเหล็ก) ของ PO นี้เลยหรือไม่?')) bpReportDialog(poNo, date.slice(0, 7)); }
+}
+
+/* ---------- PO form (เข็มเจาะ) + AI ---------- */
+let BPQ = [], BPQ_I = 0, BPP = null;
+function bpGuessCode(desc) {
+  const d = String(desc || '').toUpperCase().replace(/\s+/g, ' ');
+  if (/ขนส่ง/.test(desc)) return 'TRANS';
+  const dia = (d.match(/DB\s*(\d+)/) || d.match(/(\d+)\s*MM/) || [])[1] || '';
+  if (/COUPLER/.test(d)) return 'CPL-' + (dia || '32') + (/TYPE\s*B/.test(d) ? 'B' : '');
+  let len = (d.match(/ยาว\s*([\d.]+)/) || d.match(/X\s*([\d.]+)\s*M/) || [])[1] || '';
+  len = len ? String(+len) : '';
+  if (/TYPE\s*B-A/.test(d)) return `T-BA-${len}`;
+  if (/TYPE\s*A/.test(d)) return `T-A-${len}`;
+  if (/TYPE\s*B/.test(d)) return `T-B-${len}`;
+  const grade = (d.match(/SD\s*(\d+)/) || [])[1];
+  const base = `DB${dia}-${len}`;
+  if (grade && bpItems().some(i => i.code === `${base}-SD${grade}`)) return `${base}-SD${grade}`;
+  return base;
+}
+function bpKgPer(code) {
+  const it = bpItems().find(i => i.code === code); if (it?.kgPer) return it.kgPer;
+  const m = code.match(/^(?:T-(?:A|BA|B)-|DB(\d+)-)([\d.]+)/);
+  if (/^T-/.test(code)) return REBAR_W.DB32 * n(code.split('-').pop());
+  const dm = code.match(/^DB(\d+)-([\d.]+)/); return dm ? (REBAR_W['DB' + dm[1]] || 0) * n(dm[2]) : 0;
+}
+const bpUnitOf = code => code === 'TRANS' ? 'เที่ยว' : /^CPL/.test(code) ? 'ตัว' : /^T-/.test(code) ? 'ท่อน' : 'เส้น';
+function bpPOForm(pre) {
+  BPP = pre || { poNo:'', poDate:today(), vendor:'', remark:'', file:null, fileUrl:'', warnings:[], rows:[{ desc:'', code:'', unit:'เส้น', pcs:'', kg:'', price:'', pu:'กก.' }] };
+  const dup = BPP.poNo && DB.po.some(p => p.poNo === BPP.poNo);
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">${pre?.ai ? `🤖 ตรวจ PO จาก AI (${pre.idx + 1}/${pre.total})` : '➕ PO เหล็กเข็มเจาะ'}</h3><button onclick="closeModal();BPQ=[]" class="text-slate-400 text-2xl leading-none">×</button></div>
+    ${pre?.ai ? `<div class="rounded-xl p-3 text-sm mb-3 ${dup ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-violet-50 border border-violet-200 text-violet-900'}">
+      ${dup ? '⛔ เลข PO นี้มีในระบบแล้ว — กด "ข้าม"' : 'ตรวจจำนวน / น้ำหนัก / ราคา เทียบกับต้นฉบับก่อนบันทึก'} ${BPP.fileUrl ? `· <a class="underline" target="_blank" href="${esc(BPP.fileUrl.split(' ')[0])}">เปิดไฟล์ต้นฉบับ</a>` : ''}
+      ${(BPP.warnings || []).length ? `<ul class="list-disc ml-5 mt-1 text-xs">${BPP.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}</div>` : ''}
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div><label class="lbl">เลขที่ PO *</label><input id="bp-no" class="fld" value="${esc(BPP.poNo)}"></div>
+      <div><label class="lbl">วันที่สั่ง</label><input id="bp-date" type="date" class="fld" value="${esc(BPP.poDate)}"></div>
+      <div class="col-span-2"><label class="lbl">ผู้ขาย *</label><input id="bp-vendor" class="fld" list="dl-bpv" value="${esc(BPP.vendor)}"><datalist id="dl-bpv">${[...new Set(bpPOs().map(p => p.vendor))].map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
+      <div class="col-span-2 sm:col-span-4"><label class="lbl">ใช้กับงาน / หมายเหตุ</label><input id="bp-remark" class="fld" value="${esc(BPP.remark)}" placeholder="เช่น เหล็กงานเสาเข็มเจาะ โซน A+B"></div>
+      ${pre?.ai ? '' : `<div class="col-span-2 sm:col-span-4"><label class="lbl">ไฟล์ PO (PDF)</label><label class="btn btn-gh w-full cursor-pointer" id="bp-file-lbl"><i data-lucide="upload" class="w-4 h-4"></i><span>เลือกไฟล์</span><input type="file" accept="application/pdf,image/*" class="hidden" onchange="bpFile(this)"></label></div>`}
+    </div>
+    <h4 class="font-extrabold text-slate-700 mt-4 mb-1">รายการ</h4>
+    <div class="overflow-x-auto"><table class="w-full text-sm min-w-[860px]"><thead><tr class="text-[11px] text-slate-500 text-left"><th class="w-8">#</th><th>รายละเอียด</th><th class="w-28">รหัส</th><th class="w-16">หน่วย</th><th class="w-24 text-right">จำนวน</th><th class="w-28 text-right">น้ำหนัก (กก.)</th><th class="w-24 text-right">ราคา/หน่วย</th><th class="w-20">ต่อ</th><th class="w-8"></th></tr></thead>
+      <tbody id="bp-rows"></tbody></table></div>
+    <datalist id="dl-bpcode">${[...new Set([...Object.keys(BP_NAMES), ...bpItems().map(i => i.code), 'TRANS'])].map(c => `<option value="${esc(c)}">${esc(BP_NAMES[c] || '')}</option>`).join('')}</datalist>
+    <button class="btn btn-gh w-full mt-2" onclick="BPP.rows.push({desc:'',code:'',unit:'เส้น',pcs:'',kg:'',price:'',pu:'กก.'});bpRows()"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มรายการ</button>
+    <div id="bp-tot" class="text-sm text-right mt-2"></div>
+    <div class="flex gap-2 mt-3">${pre?.ai ? `<button class="btn btn-gh py-3" onclick="bpAiNext()">ข้าม ⏭</button>` : ''}
+      <button class="btn btn-pri btn-save flex-1 py-3" onclick="bpPOSave()" ${dup ? 'disabled' : ''}><i data-lucide="save" class="w-5 h-5"></i>บันทึก PO</button></div>`, true);
+  bpRows();
+}
+function bpRows() {
+  const inp = (i, k, cls='', attrs='') => `<input class="fld py-1.5 text-sm ${cls}" value="${esc(BPP.rows[i][k])}" ${attrs} oninput="BPP.rows[${i}].${k}=this.value;bpTot()">`;
+  $('#bp-rows').innerHTML = BPP.rows.map((r, i) => {
+    const kgPer = bpKgPer(r.code), expect = kgPer * n(r.pcs), warn = n(r.kg) && expect && Math.abs(expect - n(r.kg)) > n(r.kg) * 0.005;
+    return `<tr class="align-top"><td class="pt-2 text-slate-400">${i + 1}</td>
+      <td class="pr-1">${inp(i, 'desc')}${warn ? `<div class="text-[11px] text-red-600">⚠ น้ำหนักไม่ตรงกับ ${fmt(r.pcs)} × ${fmt(kgPer, 3)} = ${fmt(expect, 2)} กก.</div>` : ''}${r.code && BP_NAMES[r.code] ? `<div class="text-[11px] text-slate-400">→ ${esc(BP_NAMES[r.code])}</div>` : ''}</td>
+      <td class="pr-1"><input class="fld py-1.5 text-sm font-bold" list="dl-bpcode" value="${esc(r.code)}" onchange="BPP.rows[${i}].code=this.value.trim();BPP.rows[${i}].unit=bpUnitOf(this.value.trim());bpRows()"></td>
+      <td class="pr-1"><select class="fld py-1.5 text-sm" onchange="BPP.rows[${i}].unit=this.value">${['เส้น','ท่อน','ตัว','เที่ยว'].map(u => `<option ${u===r.unit?'selected':''}>${u}</option>`).join('')}</select></td>
+      <td class="pr-1">${inp(i, 'pcs', 'text-right', 'type="number" step="any"')}</td>
+      <td class="pr-1">${inp(i, 'kg', 'text-right', `type="number" step="any" placeholder="${kgPer && n(r.pcs) ? fmt(expect, 2) : ''}"`)}</td>
+      <td class="pr-1">${inp(i, 'price', 'text-right', 'type="number" step="any"')}</td>
+      <td class="pr-1"><select class="fld py-1.5 text-sm" onchange="BPP.rows[${i}].pu=this.value;bpTot()">${['กก.','ตัว','เส้น','ท่อน','เที่ยว'].map(u => `<option ${u===r.pu?'selected':''}>${u}</option>`).join('')}</select></td>
+      <td><button class="p-1.5" onclick="BPP.rows.splice(${i},1);bpRows()"><i data-lucide="trash-2" class="w-4 h-4 text-red-400"></i></button></td></tr>`;
+  }).join('');
+  bpTot(); icons();
+}
+function bpTot() {
+  const kg = BPP.rows.filter(r => r.code !== 'TRANS').reduce((a,r) => a + (n(r.kg) || bpKgPer(r.code) * n(r.pcs)), 0);
+  const amt = BPP.rows.reduce((a,r) => a + n(r.price) * (r.pu === 'กก.' ? (n(r.kg) || bpKgPer(r.code) * n(r.pcs)) : n(r.pcs)), 0);
+  const el = $('#bp-tot'); if (el) el.innerHTML = `น้ำหนักรวม <b>${fmt(kg, 2)}</b> กก. · มูลค่า (ก่อน VAT) <b>${fmt(amt, 2)}</b> บาท`;
+}
+async function bpFile(inp) {
+  const f = inp.files[0]; if (!f) return;
+  BPP.file = { name:f.name, mime:f.type || 'application/pdf', data: f.type.startsWith('image/') ? await compress(f, 2000, 0.85) : await readB64(f) };
+  if (f.type.startsWith('image/')) BPP.file.mime = 'image/jpeg';
+  $('#bp-file-lbl span').textContent = '📎 ' + f.name;
+}
+async function bpPOSave() {
+  const poNo = $('#bp-no').value.trim(), vendor = $('#bp-vendor').value.trim();
+  if (!poNo) return toast('ใส่เลขที่ PO', 'err');
+  if (DB.po.some(p => p.poNo === poNo)) return toast('เลข PO นี้มีในระบบแล้ว', 'err');
+  if (!vendor) return toast('ใส่ชื่อผู้ขาย', 'err');
+  const rows = BPP.rows.filter(r => r.code && n(r.pcs) > 0);
+  if (!rows.length) return toast('ยังไม่มีรายการที่มีรหัสและจำนวน', 'err');
+  const lines = rows.map(r => {
+    const svc = r.code === 'TRANS', kg = svc ? 0 : (n(r.kg) || bpKgPer(r.code) * n(r.pcs));
+    return { category: svc ? 'SERVICE' : 'BP', spec: svc ? (r.desc || 'ค่าขนส่ง') : (BP_NAMES[r.code] || r.desc || r.code), detail: svc ? '' : (BP_NAMES[r.code] && r.desc ? r.desc : ''),
+      itemKey: svc ? '' : 'BP|' + r.code, pcs:n(r.pcs), pcsUnit:r.unit, poQty: kg || n(r.pcs), poUnit: kg ? 'กก.' : r.unit,
+      kgPerPcs: kg ? +(bpKgPer(r.code) || kg / n(r.pcs)).toFixed(4) : 0, unitPrice: r.price === '' ? '' : n(r.price), priceUnit:r.pu };
+  });
+  const payload = { poNo, vendor, poType:'BUY', module:'BP', poDate:$('#bp-date').value, deliveryDate:'', remark:$('#bp-remark').value, file:BPP.file, fileUrl:BPP.fileUrl || '', lines };
+  const sum = `<b>PO ${esc(poNo)}</b> · ${esc(vendor)}<br>` + lines.map(l => `• ${esc(l.spec)} <b>${fmt(l.pcs)} ${esc(l.pcsUnit)}</b>${l.unitPrice !== '' ? ` @ ${fmt(l.unitPrice, 2)}/${esc(l.priceUnit)}` : ''}`).join('<br>');
+  const keep = BPP;
+  closeModal();
+  const ok = await submit('savePO', payload, 'ยืนยันบันทึก PO เข็มเจาะ', sum, 'บันทึก PO แล้ว ✅');
+  if (ok && keep.ai) return bpAiNext();
+  if (!ok) bpPOForm(keep);
+}
+async function bpAiRead(input) {
+  const list = [...input.files]; input.value = '';
+  if (!list.length) return;
+  if (list.reduce((s,f) => s + f.size, 0) > 18e6) return toast('ไฟล์รวมใหญ่เกิน 18MB', 'err');
+  openModal(`<div class="text-center py-8"><div class="text-5xl mb-3 animate-pulse">🤖</div><p class="font-extrabold text-slate-800">AI กำลังอ่าน PO…</p><p class="text-sm text-slate-500">ประมาณ 10–60 วินาที</p></div>`);
+  try {
+    const files = [];
+    for (const f of list) files.push(f.type.startsWith('image/') ? { name:f.name.replace(/\.\w+$/, '.jpg'), mime:'image/jpeg', data:await compress(f, 2200, 0.88) } : { name:f.name, mime:f.type || 'application/pdf', data:await readB64(f) });
+    const r = await apiPost('readPO', { files });
+    closeModal();
+    if (!r.pos?.length) return toast('AI ไม่พบข้อมูล PO', 'err');
+    const isKg = u => /กก|kg|กิโล/i.test(u || '');
+    BPQ = r.pos.map((po, idx) => ({ ai:true, idx, total:r.pos.length, poNo:po.po_no || '', poDate:po.po_date || '', vendor:po.vendor || '', remark:po.remark || '', fileUrl:r.fileUrl, warnings:po.warnings || [],
+      rows:(po.lines || []).map(a => { const code = bpGuessCode(a.description), kgQ = isKg(a.po_unit);
+        return { desc:a.description || '', code, unit:bpUnitOf(code), pcs: n(a.pcs) || (kgQ ? '' : n(a.po_qty)) || '', kg: kgQ ? n(a.po_qty) : '', price: a.unit_price ?? '', pu: a.price_unit ? (isKg(a.price_unit) ? 'กก.' : a.price_unit) : (kgQ ? 'กก.' : bpUnitOf(code)) }; }) }));
+    BPQ_I = 0;
+    toast(`AI พบ ${BPQ.length} PO — ตรวจทีละใบ`, 'info');
+    bpPOForm(BPQ[0]);
+  } catch (e) { closeModal(); toast('AI อ่านไม่สำเร็จ: ' + e.message, 'err'); }
+}
+function bpAiNext() { BPQ_I++; if (BPQ_I < BPQ.length) bpPOForm(BPQ[BPQ_I]); else { closeModal(); BPQ = []; render(); } }
+async function bpImportSeed() {
+  const miss = BP_SEED.pos.filter(s => !DB.po.some(p => p.poNo === s.poNo));
+  const conflict = BP_SEED.pos.filter(s => DB.po.some(p => p.poNo === s.poNo && !isBP(p)));
+  const rec = BP_SEED.receipts.filter(r => miss.some(p => p.poNo === r.poNo));
+  await submit('importBP', { pos:miss, receipts:rec }, 'นำเข้าข้อมูลตั้งต้นงานเข็มเจาะ',
+    `${miss.length} PO · ประวัติรับเหล็ก ${rec.length} รายการ (จากไฟล์ PO_เหล็ก_รับจ่ายแยกตามPO1.xlsx)` + (conflict.length ? `<br><b class="text-amber-700">⚠ ข้าม ${conflict.map(p => p.poNo).join(', ')} เพราะมีในเมนู PO ทั่วไปแล้ว (ลบที่นั่นก่อนถ้าต้องการย้ายมา)</b>` : ''),
+    'นำเข้าข้อมูลตั้งต้นแล้ว ✅');
+}
+
+/* ---------- รายงานเหล็ก (ขอเสนอค่าเหล็ก) ---------- */
+const RPT_KEY = 'p03_bp_report';
+function bpReportDialog(poNo, ym) {
+  const p = DB.po.find(x => x.poNo === poNo), tx = DB.tx.filter(t => t.poNo === poNo && t.type === 'IN');
+  if (!tx.length) return toast('PO นี้ยังไม่มีการรับเหล็ก', 'err');
+  const months = [...new Set(tx.map(t => t.date.slice(0, 7)))].sort().reverse();
+  ym = months.includes(ym) ? ym : months[0];
+  let cfg = {}; try { cfg = JSON.parse(ls.get(RPT_KEY) || '{}'); } catch(e){}
+  const vshort = String(p.vendor).replace(/^บริษัท\s*/, 'บจก.').replace(/\s*จำกัด\s*$/, '');
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">🖨️ รายงานเหล็ก · PO ${esc(poNo)}</h3><button onclick="closeModal()" class="text-slate-400 text-2xl leading-none">×</button></div>
+    <div class="grid grid-cols-2 gap-3">
+      <div><label class="lbl">ประจำเดือน</label><select id="rp-ym" class="fld" onchange="bpRptList('${esc(poNo)}')">${months.map(m => `<option value="${m}" ${m===ym?'selected':''}>${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}</option>`).join('')}<option value="all">ทุกเดือน</option></select></div>
+      <div><label class="lbl">วันที่ในหนังสือ</label><input id="rp-date" type="date" class="fld" value="${today()}"></div>
+      <div><label class="lbl">ชื่อร้าน (ในหนังสือ)</label><input id="rp-vendor" class="fld" value="${esc(cfg.vendor?.[p.vendor] || vshort)}"></div>
+      <div><label class="lbl">เรียน</label><input id="rp-to" class="fld" value="${esc(cfg.to || 'กรรมการผู้จัดการ')}"></div>
+      <div><label class="lbl">ผู้เสนอ (ชื่อ)</label><input id="rp-sign" class="fld" value="${esc(cfg.sign || '')}" placeholder="(นาย…)"></div>
+      <div><label class="lbl">ตำแหน่ง</label><input id="rp-pos" class="fld" value="${esc(cfg.pos || 'วิศวกรโครงการ')}"></div>
+      <div class="col-span-2"><label class="lbl">หมายเหตุ</label><input id="rp-remark" class="fld" value="${esc(p.remark)}"></div>
+      <label class="col-span-2 flex items-center gap-2 text-sm"><input id="rp-vat" type="checkbox" class="w-4 h-4" ${cfg.vat === false ? '' : 'checked'}>บวกภาษีมูลค่าเพิ่ม 7%</label></div>
+    <h4 class="font-bold text-slate-700 text-sm mt-3 mb-1">รายการรับที่จะใส่ในรายงาน</h4>
+    <div id="rp-list" class="max-h-56 overflow-auto border border-slate-200 rounded-xl"></div>
+    <button class="btn btn-pri w-full mt-3 py-3" onclick="bpRptPrint('${esc(poNo)}')"><i data-lucide="printer" class="w-5 h-5"></i>พิมพ์ / บันทึกเป็น PDF</button>`, true);
+  bpRptList(poNo);
+}
+const TH_MF = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+function bpRptRows(poNo, ym) {
+  const lmap = Object.fromEntries(DB.lines.map(l => [l.lineId, l]));
+  return DB.tx.filter(t => t.poNo === poNo && t.type === 'IN' && (ym === 'all' || t.date.startsWith(ym))).sort((a,b) => (a.date + a.docNo).localeCompare(b.date + b.docNo)).map(t => {
+    const l = lmap[t.lineId] || {}, price = n(l.unitPrice), byKg = (l.priceUnit || 'กก.') === 'กก.';
+    return { t, l, price, byKg, amount: price * (byKg ? n(t.kg) : n(t.pcs)) };
+  });
+}
+function bpRptList(poNo) {
+  const R = bpRptRows(poNo, $('#rp-ym').value);
+  $('#rp-list').innerHTML = `<table class="w-full text-xs"><tbody>${R.map((r, i) => `<tr class="border-t border-slate-100 first:border-0"><td class="p-1.5"><input type="checkbox" class="rp-chk w-4 h-4" data-tx="${esc(r.t.txId)}" checked></td>
+    <td class="whitespace-nowrap">${thDate(r.t.date)}</td><td>${esc(r.t.docNo) || '-'}</td><td>${esc(bpCode(r.t.itemKey))}</td><td class="text-right">${fmt(r.t.pcs)}</td><td class="text-right">${fmt(r.t.kg, 2)} กก.</td>
+    <td class="text-right pr-2 ${r.price ? '' : 'text-red-600 font-bold'}">${r.price ? fmt(r.amount, 2) : 'ไม่มีราคา'}</td></tr>`).join('')}</tbody></table>`;
+}
+function bahtText(num) {
+  const D = ['','หนึ่ง','สอง','สาม','สี่','ห้า','หก','เจ็ด','แปด','เก้า'], P = ['','สิบ','ร้อย','พัน','หมื่น','แสน'];
+  const rd = s => { let out = ''; const L = s.length; for (let i = 0; i < L; i++) { const d = +s[i], pos = L - i - 1; if (!d) continue;
+      if (pos === 1 && d === 1) out += 'สิบ'; else if (pos === 1 && d === 2) out += 'ยี่สิบ'; else if (pos === 0 && d === 1 && L > 1) out += 'เอ็ด'; else out += D[d] + P[pos]; } return out; };
+  const words = s => { s = s.replace(/^0+/, ''); if (!s) return ''; let out = ''; const parts = [];
+      while (s.length > 6) { parts.unshift(s.slice(-6)); s = s.slice(0, -6); } parts.unshift(s);
+      parts.forEach((p, i) => { out += rd(p) + (i < parts.length - 1 ? 'ล้าน' : ''); }); return out; };
+  const [b, st] = (Math.round(num * 100) / 100).toFixed(2).split('.');
+  const bt = words(b), stt = words(st);
+  return (bt ? bt + 'บาท' : (stt ? '' : 'ศูนย์บาท')) + (stt ? stt + 'สตางค์' : 'ถ้วน');
+}
+function bpRptPrint(poNo) {
+  const p = DB.po.find(x => x.poNo === poNo), ym = $('#rp-ym').value;
+  const pick = new Set([...document.querySelectorAll('.rp-chk:checked')].map(c => c.dataset.tx));
+  const R = bpRptRows(poNo, ym).filter(r => pick.has(r.t.txId));
+  if (!R.length) return toast('เลือกรายการอย่างน้อย 1 รายการ', 'err');
+  if (R.some(r => !r.price) && !confirm('บางรายการไม่มีราคาต่อหน่วยใน PO (จะแสดงเป็น 0) พิมพ์ต่อหรือไม่?')) return;
+  const cfg = { to:$('#rp-to').value, sign:$('#rp-sign').value, pos:$('#rp-pos').value, vat:$('#rp-vat').checked, vendor:{} };
+  try { const old = JSON.parse(ls.get(RPT_KEY) || '{}'); cfg.vendor = old.vendor || {}; } catch(e){}
+  cfg.vendor[p.vendor] = $('#rp-vendor').value; ls.set(RPT_KEY, JSON.stringify(cfg));
+  const vendor = $('#rp-vendor').value, remark = $('#rp-remark').value, md = $('#rp-date').value;
+  const monthTxt = ym === 'all' ? [...new Set(R.map(r => r.t.date.slice(0,7)))].map(m => `${TH_MF[+m.slice(5)-1]} ${+m.slice(0,4)+543}`).join(', ') : `${TH_MF[+ym.slice(5)-1]} ${+ym.slice(0,4)+543}`;
+  const sum = R.reduce((a,r) => a + r.amount, 0), vat = cfg.vat ? sum * 0.07 : 0, total = sum + vat;
+  const f2 = v => n(v).toLocaleString('th-TH', { minimumFractionDigits:2, maximumFractionDigits:2 });
+  const dShort = s => { const [y,m,d] = s.split('-').map(Number); return `${d}/${m}/${String(y+543).slice(2)}`; };
+  const rows = R.map(r => `<tr><td class="c">${dShort(r.t.date)}</td><td class="c">${esc(r.t.docNo)}</td><td>${esc(r.l.spec || r.t.spec)}</td>
+    <td class="r">${fmt(r.t.pcs)} ${esc(r.l.pcsUnit || '')}</td><td class="r">${r.byKg ? f2(r.t.kg) : ''}</td><td class="u">${r.byKg ? 'กก.' : ''}</td>
+    <td class="r">${f2(r.price)}</td><td class="r">${f2(r.amount)}</td><td class="u">บาท</td></tr>`).join('');
+  const html = `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>รายงานเหล็ก PO ${esc(poNo)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>@page{size:A4;margin:18mm 16mm}body{font-family:'Sarabun','TH Sarabun New',sans-serif;font-size:15px;color:#000;margin:0}
+.hd{text-align:right;line-height:1.5}.hd b{font-size:16px}.row{display:flex;gap:10px;margin:2px 0}.row .k{width:56px;font-weight:700}
+p.in{text-indent:48px;margin:14px 0 4px;line-height:1.7}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+th{border-top:1.5px solid #000;border-bottom:1.5px solid #000;padding:5px 4px;font-weight:700}td{padding:4px 4px;vertical-align:top}
+.c{text-align:center;white-space:nowrap}.r{text-align:right;white-space:nowrap}.u{width:28px;white-space:nowrap}
+tr.t td{padding-top:3px}tr.t1 td{border-top:1px solid #000}tr.g td{font-weight:700;border-bottom:1.5px double #000}
+.words{text-align:center;margin:10px 0 0;font-weight:600}.end{margin:26px 0 0 48px}.sig{margin:60px 0 0 52%;text-align:center;line-height:1.8}
+.bar{position:fixed;top:8px;right:8px}@media print{.bar{display:none}}@media screen{body{max-width:800px;margin:24px auto;padding:28px 36px;box-shadow:0 0 0 1px #ddd}}</style></head><body>
+<div class="bar"><button onclick="print()" style="font-size:16px;padding:6px 14px">🖨️ พิมพ์</button></div>
+<div class="hd">สำนักงานสนาม โครงการก่อสร้าง รถไฟทางคู่ช่วงขอนแก่น - เอ.เอส 565<br><b>บริษัท ประยูรวิศว์ จำกัด</b></div>
+<div style="margin:18px 0 10px 55%">วันที่ &nbsp; ${thDate(md, true)}</div>
+<div class="row"><span class="k">เรื่อง</span><span>ขอเสนอค่าเหล็ก ของ ร้าน ${esc(vendor)}</span></div>
+<div class="row"><span class="k">เรียน</span><span>${esc(cfg.to)}</span></div>
+<p class="in">โครงการก่อสร้าง รถไฟทางคู่ช่วงขอนแก่น - เอ.เอส 565 ขอเสนอค่าเหล็ก ของ ร้าน ${esc(vendor)} ประจำเดือน ${monthTxt} ดังรายการต่อไปนี้</p>
+<div style="display:flex;justify-content:space-between;margin-top:8px"><span><b>หมายเหตุ :</b> ${esc(remark)}</span><span>ใบสั่งซื้อเลขที่ ${esc(poNo)}</span></div>
+<table><thead><tr><th>วันที่</th><th>ใบส่งของ</th><th>รายการ</th><th colspan="3">จำนวน</th><th>ราคา/หน่วย</th><th colspan="2">รวม</th></tr></thead><tbody>${rows}
+<tr class="t t1"><td colspan="6"></td><td class="r">รวม</td><td class="r">${f2(sum)}</td><td class="u">บาท</td></tr>
+${cfg.vat ? `<tr class="t"><td colspan="6"></td><td class="r">บวกภาษี 7%</td><td class="r">${f2(vat)}</td><td class="u">บาท</td></tr>` : ''}
+<tr class="t g"><td colspan="6"></td><td class="r">เป็นเงิน</td><td class="r">${f2(total)}</td><td class="u">บาท</td></tr></tbody></table>
+<div class="words">( ${bahtText(total)} )</div>
+<div class="end">จึงเรียนมาเพื่อทราบและโปรดพิจารณาดำเนินการต่อไป</div>
+<div class="sig">......................................................<br>${cfg.sign ? '(' + esc(cfg.sign.replace(/^\(|\)$/g, '')) + ')' : '(......................................................)'}<br>${esc(cfg.pos)}</div>
+<script>setTimeout(()=>print(),600)<\/script></body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) return toast('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต pop-up ก่อน', 'err');
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+/* ---------- 3) จ่ายเหล็ก ---------- */
+let BPO = { date:'', zone:'', loc:'', party:'', note:'', rows:[{ key:'', pcs:'' }] };
+function viewBPOut() {
+  const its = bpItems().filter(i => i.stock > 0 || BPO.rows.some(r => r.key === i.key));
+  const zones = [...new Set(DB.locations.map(l => l.zone).filter(Boolean))].sort();
+  const locs = DB.locations.filter(l => !BPO.zone || l.zone === BPO.zone).sort((a,b) => a.code.localeCompare(b.code, 'th', { numeric:true }));
+  const opts = r => Object.entries(its.reduce((g,i) => ((g[bpGroup(i.code)] ??= []).push(i), g), {})).map(([g, L]) => `<optgroup label="${g}">${L.map(i => `<option value="${esc(i.key)}" ${i.key===r.key?'selected':''}>${esc(i.code)} · ${esc(i.spec)} — คงเหลือ ${fmt(i.stock)} ${esc(i.unit)}</option>`).join('')}</optgroup>`).join('');
+  const recent = DB.tx.filter(t => t.category === 'BP' && (t.type === 'OUT' || t.type === 'RETURN')).sort((a,b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 40);
+  $('#view').innerHTML = `<div class="grid lg:grid-cols-5 gap-4">
+    <div class="lg:col-span-3 card p-4 space-y-3">
+      <h2 class="text-lg font-extrabold text-orange-600 flex items-center gap-2"><i data-lucide="package-minus"></i>จ่ายเหล็กเข็มเจาะ</h2>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="lbl">วันที่จ่าย *</label><input type="date" class="fld" value="${BPO.date || today()}" oninput="BPO.date=this.value"></div>
+        <div><label class="lbl">ผู้รับ / ทีมเจาะ</label><input class="fld" list="dl-bpparty" value="${esc(BPO.party)}" oninput="BPO.party=this.value"><datalist id="dl-bpparty">${[...new Set([...DB.contractors.map(c => c.name), ...recent.map(t => t.party)].filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>
+        <div><label class="lbl">ZONE *</label><select class="fld" onchange="BPO.zone=this.value;BPO.loc='';viewBPOut();icons()"><option value="">— เลือกโซน —</option>${zones.map(z => `<option ${z===BPO.zone?'selected':''}>${esc(z)}</option>`).join('')}</select></div>
+        <div><label class="lbl">ตำแหน่ง (P03-…) *</label><select class="fld" onchange="BPO.loc=this.value"><option value="">— เลือกตำแหน่ง —</option>${locs.map(l => `<option value="${esc(l.code)}" ${l.code===BPO.loc?'selected':''}>${esc(locLabel(l.code))}${BPO.zone ? '' : ' · ' + esc(l.zone)}</option>`).join('')}</select></div>
+      </div>
+      <div><label class="lbl">ขนาด / จำนวน *</label><div class="space-y-2">${BPO.rows.map((r, i) => { const it = D.items[r.key];
+        return `<div class="border border-slate-200 rounded-xl p-2.5"><div class="flex gap-2"><select class="fld flex-1 text-sm" onchange="BPO.rows[${i}].key=this.value;viewBPOut();icons()"><option value="">— เลือกเหล็ก —</option>${opts(r)}</select>
+          ${BPO.rows.length > 1 ? `<button class="btn btn-gh px-3" onclick="BPO.rows.splice(${i},1);viewBPOut();icons()"><i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i></button>` : ''}</div>
+          ${it ? `<div class="flex items-center gap-2 mt-2"><input type="number" inputmode="decimal" min="0" step="any" class="fld text-right font-bold text-lg" value="${esc(r.pcs)}" placeholder="0" oninput="BPO.rows[${i}].pcs=this.value;this.parentNode.querySelector('.kg').textContent=n(this.value)?fmt(n(this.value)*${it.kgPer},1)+' กก.':''">
+            <span class="text-sm font-semibold w-10">${esc(it.unit)}</span><span class="kg text-xs text-slate-500 w-24 text-right">${n(r.pcs) ? fmt(n(r.pcs) * it.kgPer, 1) + ' กก.' : ''}</span></div>
+            <div class="text-xs text-slate-500 mt-1">คงเหลือ <b class="text-blue-700">${fmt(it.stock)}</b> ${esc(it.unit)}</div>` : ''}</div>`; }).join('')}</div>
+        <button class="btn btn-gh w-full mt-2" onclick="BPO.rows.push({key:'',pcs:''});viewBPOut();icons()"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มขนาด</button></div>
+      <div><label class="lbl">หมายเหตุ</label><input class="fld" value="${esc(BPO.note)}" oninput="BPO.note=this.value" placeholder="เช่น ต้นที่ 1-4, เลขใบเบิก"></div>
+      ${photoBox(true)}
+      <button class="btn btn-org btn-save w-full py-3 text-base" onclick="bpOutSave()"><i data-lucide="check-circle" class="w-5 h-5"></i>บันทึกจ่ายเหล็ก</button>
+    </div>
+    <div class="lg:col-span-2 card p-4"><h3 class="font-extrabold text-slate-800 mb-2">🧾 ประวัติจ่ายล่าสุด</h3>
+      ${recent.map(t => `<div class="border-t border-slate-100 first:border-0 py-2 text-sm"><div class="flex justify-between gap-2"><b>${esc(bpCode(t.itemKey))} <span class="font-normal text-slate-500">${fmt(t.pcs)} ${esc(D.items[t.itemKey]?.unit || '')}</span></b><span class="text-xs text-slate-400">${thDate(t.date)}</span></div>
+        <div class="text-xs text-slate-600">📍 ${esc(locLabel(t.location))} ${locZone(t.location) ? '· ' + esc(locZone(t.location)) : ''} ${t.party ? '· 👷 ' + esc(t.party) : ''}</div>
+        <div class="text-[11px] text-slate-400">${esc(t.recorder)} ${(t.photos || '').split(' ').filter(Boolean).map((u,i) => `· <a class="text-blue-600 underline" target="_blank" href="${esc(u)}">รูป${i+1}</a>`).join(' ')} <button class="text-slate-300 hover:text-red-500 ml-1" onclick="delTx('${esc(t.txId)}')">ลบ</button></div></div>`).join('') || '<p class="text-sm text-slate-400">ยังไม่มีการจ่าย</p>'}</div></div>`;
+  drawPhotos();
+}
+async function bpOutSave() {
+  const rows = BPO.rows.filter(r => r.key && n(r.pcs) > 0);
+  if (!rows.length) return toast('เลือกเหล็กและใส่จำนวน', 'err');
+  if (!BPO.zone || !BPO.loc) return toast('เลือก ZONE และตำแหน่ง', 'err');
+  if (rows.some(r => n(r.pcs) > D.items[r.key].stock)) return toast('มีรายการที่จ่ายเกินคงเหลือ', 'err');
+  if (!PHOTOS.length) return toast('แนบรูปเบิกจ่ายอย่างน้อย 1 รูป', 'err');
+  const date = BPO.date || today();
+  const sum = `${thDate(date, true)} · 📍 <b>${esc(locLabel(BPO.loc))}</b> (${esc(BPO.zone)})${BPO.party ? ' · 👷 ' + esc(BPO.party) : ''}<br>` + rows.map(r => `• ${esc(bpCode(r.key))} ${esc(D.items[r.key].spec)} <b>${fmt(r.pcs)} ${esc(D.items[r.key].unit)}</b>`).join('<br>') + `<br>📷 ${PHOTOS.length} รูป`;
+  const ok = await submit('saveTx', { type:'OUT', date, items:rows.map(r => ({ itemKey:r.key, pcs:n(r.pcs) })), location:BPO.loc, party:BPO.party, note:BPO.note, photos:PHOTOS }, 'ยืนยันจ่ายเหล็ก', sum, 'บันทึกจ่ายเหล็กแล้ว ✅');
+  if (ok) { PHOTOS = []; BPO = { date:BPO.date, zone:BPO.zone, loc:'', party:BPO.party, note:'', rows:[{ key:'', pcs:'' }] }; render(); }
+}
+
+
 /* ===================== CONFIRM + SUBMIT ===================== */
 function confirmBox(title, summaryHtml) {
   return new Promise(resolve => {
@@ -1094,11 +1601,12 @@ function derive() {
   });
   // สถานะ PO
   const poStat = {};
+  const jobSt = {}; (DB.jobs || []).forEach(j => jobSt[j.jobId] = j.status);
   DB.po.forEach(p => {
     const ls_ = lines.filter(l => l.poNo === p.poNo && l.category !== 'SERVICE');
     const ord = ls_.reduce((s,l) => s + n(l.pcs), 0);
-    const rec = ls_.reduce((s,l) => s + Math.min(n(l.pcs), recv[l.lineId]||0), 0);
-    poStat[p.poNo] = { ord, rec, pct: ord ? rec/ord*100 : 100, done: ord > 0 && rec >= ord - 1e-9, lines: lines.filter(l => l.poNo === p.poNo) };
+    const rec = ls_.reduce((s,l) => s + (l.category === 'HIRE' ? (jobSt[l.jobId] === 'เสร็จแล้ว' ? n(l.pcs) : 0) : Math.min(n(l.pcs), recv[l.lineId]||0)), 0);
+    poStat[p.poNo] = { ord, rec, pct: ord ? rec/ord*100 : 100, done: ord > 0 && rec >= ord - 1e-9, lines: lines.filter(l => l.poNo === p.poNo), hire: poTypeOf(p) === 'HIRE' };
   });
   D = { items, recv, poStat, poMap };
 }
@@ -1107,7 +1615,7 @@ const itemsOf = cat => Object.values(D.items).filter(i => i.cat === cat).sort((a
 
 function viewStock() {
   const todayTx = DB.tx.filter(t => t.date === today());
-  const openPO = DB.po.filter(p => !D.poStat[p.poNo]?.done);
+  const openPO = DB.po.filter(p => poTypeOf(p) === 'BUY' && !isBP(p) && !D.poStat[p.poNo]?.done);
   const toneBg = { blue:'from-blue-50 to-blue-100 border-blue-200', amber:'from-amber-50 to-amber-100 border-amber-200',
                    emerald:'from-emerald-50 to-emerald-100 border-emerald-200', violet:'from-violet-50 to-violet-100 border-violet-200' };
   const kpi = STOCK_CATS.map(c => {
@@ -1221,10 +1729,11 @@ function compress(file, max=1280, q=0.75) {
 /* ===================== VIEW: RECEIVE (IN) ===================== */
 let IN_PO = '';
 function viewIn() {
-  const open = DB.po.filter(p => !D.poStat[p.poNo]?.done);
+  const buyPO = DB.po.filter(p => poTypeOf(p) === 'BUY' && !isBP(p));
+  const open = buyPO.filter(p => !D.poStat[p.poNo]?.done);
   if (!DB.po.length) { $('#view').innerHTML = emptyState('ยังไม่มี PO', 'การรับของต้องอ้างอิง PO — เพิ่ม PO ก่อน', "switchTab('po');setTimeout(openPOForm,50)", 'เพิ่ม PO'); return; }
   if (IN_PO && !D.poMap[IN_PO]) IN_PO = '';
-  const opts = DB.po.map(p => {
+  const opts = buyPO.map(p => {
     const s = D.poStat[p.poNo];
     return `<option value="${esc(p.poNo)}" ${p.poNo===IN_PO?'selected':''} ${s.done?'class="text-slate-400"':''}>PO ${esc(p.poNo)} · ${esc(p.vendor)} ${s.done ? '(ครบแล้ว)' : `(${fmt(s.pct)}%)`}</option>`;
   }).join('');
@@ -1237,7 +1746,7 @@ function viewIn() {
         <div class="flex items-start gap-2"><span class="text-xl">${CAT[l.category].icon}</span>
           <div class="flex-1 min-w-0"><div class="font-bold text-slate-800">${esc(l.spec)}</div>
           ${l.detail ? `<div class="text-xs text-slate-500">${esc(l.detail)}</div>` : ''}
-          <div class="text-xs mt-1 text-slate-600">สั่ง <b>${fmt(l.pcs)}</b> · รับแล้ว <b class="text-emerald-700">${fmt(got)}</b> · ค้าง <b class="text-amber-700">${fmt(left)}</b> ${esc(l.pcsUnit)}</div></div></div>
+          ${l.location ? `<div class="text-xs text-blue-700 font-bold">📍 ${esc(l.location)}</div>` : ''}<div class="text-xs mt-1 text-slate-600">สั่ง <b>${fmt(l.pcs)}</b> · รับแล้ว <b class="text-emerald-700">${fmt(got)}</b> · ค้าง <b class="text-amber-700">${fmt(left)}</b> ${esc(l.pcsUnit)}</div></div></div>
         <div class="flex items-center gap-2 mt-2">
           <input type="number" inputmode="decimal" min="0" step="any" class="fld in-qty text-right font-bold text-lg" data-line="${esc(l.lineId)}" data-left="${left}" data-kg="${n(l.kgPerPcs)}" placeholder="0" oninput="inCalc()">
           <span class="text-sm font-semibold w-10">${esc(l.pcsUnit)}</span>
@@ -1373,36 +1882,55 @@ async function saveOut() {
 }
 
 /* ===================== VIEW: PO ===================== */
+let POT = '';
 function viewPO() {
-  const list = DB.po.slice().sort((a,b) => (b.poDate||'').localeCompare(a.poDate||'')).map(p => {
-    const s = D.poStat[p.poNo];
-    const lines = s.lines.map(l => {
+  const jobSt = {}; (DB.jobs || []).forEach(j => jobSt[j.jobId] = j.status);
+  const src = DB.po.filter(p => !isBP(p) && (!POT || poTypeOf(p) === POT));
+  const list = src.slice().sort((a,b) => (b.poDate||'').localeCompare(a.poDate||'') || b.poNo.localeCompare(a.poNo)).map(p => {
+    const s = D.poStat[p.poNo], hire = s.hire, T = PO_TYPE[poTypeOf(p)];
+    // รวมรายการต่อฐานให้สั้นลง (ชุดเหล็ก/งานจ้างหลายฐาน)
+    const perJob = s.lines.filter(l => l.jobId), other = s.lines.filter(l => !l.jobId);
+    const groupJ = {};
+    perJob.forEach(l => (groupJ[l.spec.split(' · ')[0]] ??= []).push(l));
+    const rowsJ = Object.entries(groupJ).map(([name, L]) => {
+      const done = L.filter(l => hire ? jobSt[l.jobId] === 'เสร็จแล้ว' : (D.recv[l.lineId] || 0) >= n(l.pcs)).length;
+      return `<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">${CAT[L[0].category]?.icon || ''} ${esc(name)}
+        <div class="flex flex-wrap gap-1 mt-1">${L.map(l => { const ok = hire ? jobSt[l.jobId] === 'เสร็จแล้ว' : (D.recv[l.lineId] || 0) >= n(l.pcs);
+          return `<span class="badge ${ok ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'}">${esc(l.location)}</span>`; }).join('')}</div></td>
+        <td class="text-right whitespace-nowrap align-top">${L.length} ${hire ? 'ฐาน' : 'ชุด'}${L[0].category === 'BARCUT' ? `<div class="text-[11px] text-slate-400">${fmtKg(L.reduce((a,l) => a + n(l.poQty), 0))}</div>` : ''}</td>
+        <td class="text-right whitespace-nowrap align-top font-bold ${done >= L.length ? 'text-emerald-700' : 'text-amber-700'}">${done}</td></tr>`;
+    }).join('');
+    const rowsO = other.map(l => {
       const got = D.recv[l.lineId] || 0, svc = l.category === 'SERVICE';
-      return `<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">${CAT[l.category].icon} ${esc(l.spec)}${l.detail ? `<div class="text-[11px] text-slate-400">${esc(l.detail)}</div>` : ''}</td>
+      return `<tr class="border-t border-slate-100"><td class="py-1.5 pr-2">${CAT[l.category]?.icon || ''} ${esc(l.spec)}${l.detail ? `<div class="text-[11px] text-slate-400">${esc(l.detail)}</div>` : ''}</td>
         <td class="text-right whitespace-nowrap">${fmt(l.pcs)} ${esc(l.pcsUnit)}${n(l.poUnit==='กก.'?l.poQty:0) ? `<div class="text-[11px] text-slate-400">${fmt(l.poQty,2)} กก.</div>` : ''}</td>
         <td class="text-right whitespace-nowrap ${svc ? 'text-slate-300' : got >= n(l.pcs) ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}">${svc ? '–' : fmt(got)}</td></tr>`;
     }).join('');
-    return `<div id="po-${esc(p.poNo)}" class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 sm:p-4">
+    const stLabel = hire ? (s.done ? 'งานเสร็จครบ' : `งานเสร็จ ${fmt(s.pct)}%`) : (s.done ? 'ส่งครบ' : 'ค้างส่ง ' + fmt(100 - s.pct) + '%');
+    return `<div id="po-${esc(p.poNo)}" class="bg-white rounded-2xl shadow-sm border ${hire ? 'border-violet-200' : 'border-slate-200'} p-3 sm:p-4">
       <div class="flex items-start gap-2">
-        <div class="flex-1 min-w-0"><div class="font-extrabold text-slate-800">PO ${esc(p.poNo)} <span class="badge ${s.done ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${s.done ? 'ส่งครบ' : 'ค้างส่ง ' + fmt(100 - s.pct) + '%'}</span></div>
-          <div class="text-sm text-slate-600 truncate">${esc(p.vendor)}</div>
-          <div class="text-xs text-slate-400">สั่ง ${thDate(p.poDate)} · กำหนดส่ง ${thDate(p.deliveryDate)}${p.remark ? ' · ' + esc(p.remark) : ''}</div></div>
+        <div class="flex-1 min-w-0"><div class="font-extrabold text-slate-800"><span class="badge ${T.cls}">${T.icon} ${T.name}</span> PO ${esc(p.poNo)} <span class="badge ${s.done ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${stLabel}</span></div>
+          <div class="text-sm text-slate-600 truncate">${hire ? '👷 ' : ''}${esc(p.vendor)}</div>
+          <div class="text-xs text-slate-400">สั่ง ${thDate(p.poDate)}${p.deliveryDate ? ' · กำหนด ' + thDate(p.deliveryDate) : ''}${p.remark ? ' · ' + esc(p.remark) : ''}</div></div>
         ${p.fileUrl ? `<div class="flex flex-col gap-1">${p.fileUrl.split(' ').filter(Boolean).map((u,i,a) => `<a href="${esc(u)}" target="_blank" class="btn btn-gh text-xs px-2 py-1.5"><i data-lucide="paperclip" class="w-3.5 h-3.5"></i>ไฟล์ PO${a.length>1?' '+(i+1):''}</a>`).join('')}</div>` : ''}
       </div>
-      <div class="h-1.5 bg-slate-100 rounded-full my-2 overflow-hidden"><div class="h-full ${s.done?'bg-emerald-500':'bg-blue-500'}" style="width:${s.pct}%"></div></div>
-      <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-[11px] text-slate-400 text-right"><th class="text-left font-semibold">รายการ</th><th class="font-semibold">สั่ง</th><th class="font-semibold">รับแล้ว</th></tr></thead><tbody>${lines}</tbody></table></div>
+      <div class="h-1.5 bg-slate-100 rounded-full my-2 overflow-hidden"><div class="h-full ${s.done?'bg-emerald-500':hire?'bg-violet-500':'bg-blue-500'}" style="width:${s.pct}%"></div></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-[11px] text-slate-400 text-right"><th class="text-left font-semibold">รายการ</th><th class="font-semibold">${hire ? 'จ้าง' : 'สั่ง'}</th><th class="font-semibold">${hire ? 'เสร็จแล้ว' : 'รับแล้ว'}</th></tr></thead><tbody>${rowsJ}${rowsO}</tbody></table></div>
       <div class="flex gap-2 mt-3">
-        ${!s.done ? `<button class="btn btn-grn flex-1 text-sm py-2" onclick="IN_PO='${esc(p.poNo)}';switchTab('in')"><i data-lucide="package-plus" class="w-4 h-4"></i>รับของ PO นี้</button>` : ''}
+        ${!s.done && !hire ? `<button class="btn btn-grn flex-1 text-sm py-2" onclick="IN_PO='${esc(p.poNo)}';switchTab('in')"><i data-lucide="package-plus" class="w-4 h-4"></i>รับของ PO นี้</button>` : ''}
+        ${hire ? `<button class="btn btn-gh flex-1 text-sm py-2" onclick="JF.q='${esc(p.poNo)}';JF.chip='all';go('jobs')"><i data-lucide="layers" class="w-4 h-4"></i>ดูงานใน PO นี้</button>` : ''}
         <button class="btn btn-gh text-sm py-2" onclick="delPO('${esc(p.poNo)}')"><i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i></button>
       </div></div>`;
   }).join('');
-  $('#view').innerHTML = `<div class="flex items-center justify-between mb-3">
-      <h2 class="text-lg font-extrabold text-slate-800">ใบสั่งซื้อ (${DB.po.length})</h2>
-      <div class="flex gap-2">
+  const cnt = t => DB.po.filter(p => !isBP(p) && poTypeOf(p) === t).length;
+  $('#view').innerHTML = `<div class="flex flex-wrap items-center gap-2 mb-3">
+      <div class="seg flex gap-1 bg-slate-200/70 p-1 rounded-xl">${[['','ทั้งหมด',DB.po.filter(p => !isBP(p)).length],['BUY','🛒 สั่งซื้อ',cnt('BUY')],['HIRE','👷 สั่งจ้าง',cnt('HIRE')]].map(([k,l,c]) => `<button class="${POT===k?'on':''} px-3 text-sm whitespace-nowrap" onclick="POT='${k}';viewPO();icons()">${l} <span class="opacity-60">${c}</span></button>`).join('')}</div>
+      <div class="ml-auto flex flex-wrap gap-2">
         <label class="btn bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white cursor-pointer"><i data-lucide="sparkles" class="w-4 h-4"></i>AI อ่าน PO<input type="file" accept="application/pdf,image/*" multiple class="hidden" onchange="aiReadPO(this)"></label>
-        <button class="btn btn-gh" onclick="openPOForm()"><i data-lucide="plus" class="w-4 h-4"></i>กรอกเอง</button></div></div>
-    <p class="text-xs text-slate-500 -mt-1 mb-3">💡 แนบ PDF ที่สแกนมา (มีหลาย PO ในไฟล์เดียวได้) หรือถ่ายรูป PO หลายหน้า — AI จะแยกเป็นทีละ PO ให้ตรวจก่อนบันทึก</p>
-    ${DB.po.length ? `<div class="grid md:grid-cols-2 gap-3">${list}</div>` : emptyState('ยังไม่มี PO', 'เพิ่มใบสั่งซื้อเป็นจุดตั้งต้นของการรับของ', 'openPOForm()', 'เพิ่ม PO แรก')}`;
+        <button class="btn btn-pri" onclick="openPOForm(null,{type:'BUY'})"><i data-lucide="shopping-cart" class="w-4 h-4"></i>PO สั่งซื้อ</button>
+        <button class="btn bg-violet-600 hover:bg-violet-700 text-white" onclick="openPOForm(null,{type:'HIRE'})"><i data-lucide="hard-hat" class="w-4 h-4"></i>PO สั่งจ้าง</button></div></div>
+    <p class="text-xs text-slate-500 mb-3">💡 PO ที่ผูกกับฐาน (ชุดเหล็กดัด / งานจ้าง) จะแสดงในตาราง "งานโครงสร้าง" ให้อัตโนมัติ · เลือกหลายฐานจากตารางงานแล้วกดออก PO ได้เลย</p>
+    ${src.length ? `<div class="grid md:grid-cols-2 gap-3">${list}</div>` : emptyState('ยังไม่มี PO', 'เพิ่ม PO สั่งซื้อ หรือ PO สั่งจ้าง', "openPOForm(null,{type:'BUY'})", 'เพิ่ม PO แรก')}`;
 }
 async function delPO(poNo) {
   if (!confirm('ลบ PO ' + poNo + ' ?\n(ลบได้เฉพาะ PO ที่ยังไม่มีการรับของ)')) return;
@@ -1411,10 +1939,29 @@ async function delPO(poNo) {
 
 /* ---------- PO form ---------- */
 let POF = null;
-const newLine = (cat='REBAR') => ({ cat, grade:'SD40', dia:'DB12', len:12, pcs:'', poKg:'', t:'', w:'', l:'', section:'', kind:'ท่อ Sonic', size:'2" (OD 50.8×1.40)', other:'', desc:'', unit:'เที่ยว', detail:'', aiKg:'', src:'' });
-function openPOForm(meta) {
+const newLine = (cat='REBAR') => ({ cat, grade:'SD40', dia:'DB12', len:12, pcs:'', poKg:'', t:'', w:'', l:'', section:'', kind:'ท่อ Sonic', size:'2" (OD 50.8×1.40)', other:'', desc:'', unit:'เที่ยว', detail:'', aiKg:'', src:'',
+  tpl:(tplGroups().find(t => tplMode(t.name) === 'SET') || {}).name || '', locs:'', wt:'FOOTING', hdesc:'' });
+/** ขยายรายการแบบ "ต่อฐาน" (ชุดเหล็กดัด / งานจ้าง) เป็น 1 บรรทัดต่อฐาน */
+function expandJobLine(L) {
+  const locs = parseLocs(L.locs || ''), rows = [], missing = [], had = [];
+  locs.forEach(loc => {
+    const job = (DB.jobs || []).find(j => j.location === loc && (L.cat === 'BARCUT' ? j.template === L.tpl : j.workType === L.wt));
+    if (!job) { missing.push(loc); return; }
+    if (L.cat === 'BARCUT') {
+      if (job.poMaterial) had.push(loc);
+      const kg = (DB.boq || []).filter(b => b.jobId === job.jobId).reduce((a,b) => a + n(b.kg), 0);
+      rows.push({ category:'BARCUT', spec:`ชุดเหล็กดัด ${L.tpl} · ${loc}`, itemKey:setKey(L.tpl), detail:L.detail, pcs:1, pcsUnit:'ชุด', poQty:+kg.toFixed(2), poUnit:'กก.', kgPerPcs:+kg.toFixed(4), jobId:job.jobId, location:loc });
+    } else {
+      if (job.poLabor) had.push(loc);
+      rows.push({ category:'HIRE', spec:`${(L.hdesc || 'ค่าแรง' + (WORK_TYPES[L.wt] || '')).trim()} · ${loc}`, itemKey:'', detail:L.detail, pcs:1, pcsUnit:'ฐาน', poQty:1, poUnit:'ฐาน', kgPerPcs:0, jobId:job.jobId, location:loc });
+    }
+  });
+  return { rows, missing, had, locs };
+}
+function openPOForm(meta, pre) {
   meta = meta || null;
-  POF = { file:null, meta, lines: meta?.lines?.length ? meta.lines : [newLine()] };
+  const type = pre?.type || meta?.poType || 'BUY';
+  POF = { file:null, meta, type, lines: pre?.lines?.length ? pre.lines : meta?.lines?.length ? meta.lines : [newLine(type === 'HIRE' ? 'HIRE' : 'REBAR')] };
   const dup = meta && DB.po.some(p => p.poNo === meta.poNo);
   const aiHead = meta ? `
       <div class="rounded-xl p-3 text-sm ${dup ? 'bg-red-50 border border-red-200 text-red-800' : 'bg-violet-50 border border-violet-200 text-violet-900'}">
@@ -1423,30 +1970,48 @@ function openPOForm(meta) {
         ${dup ? '<div class="font-bold mt-1">⛔ เลข PO นี้มีในระบบแล้ว — กด "ข้าม" ได้เลย</div>' : '<div class="text-xs mt-1">ตรวจตัวเลขทุกช่องเทียบกับต้นฉบับก่อนกดบันทึก (ช่องที่มี ⚠ ควรดูเป็นพิเศษ)</div>'}
         ${(meta.warnings||[]).length ? `<ul class="list-disc ml-5 mt-1 text-xs">${meta.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       </div>` : '';
-  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">${meta ? '🤖 ตรวจ PO จาก AI' : '➕ เพิ่มใบสั่งซื้อ (PO)'}</h3><button onclick="closeModal();AIQ=[]" class="text-slate-400 text-2xl leading-none">×</button></div>
+  openModal(`<div class="flex items-center justify-between mb-3"><h3 class="text-lg font-extrabold text-slate-800">${meta ? '🤖 ตรวจ PO จาก AI' : '➕ เพิ่ม PO'}</h3><button onclick="closeModal();AIQ=[]" class="text-slate-400 text-2xl leading-none">×</button></div>
     <div class="space-y-3">${aiHead}
+      <div class="seg flex gap-1 bg-slate-100 p-1 rounded-xl" id="pof-type">${['BUY','HIRE'].map(k => `<button type="button" class="${POF.type===k?'on':''}" onclick="pofType('${k}')">${PO_TYPE[k].icon} PO ${PO_TYPE[k].name}</button>`).join('')}</div>
       <div class="${meta ? 'hidden' : ''}"><label class="lbl">ไฟล์ PO (PDF / รูปถ่าย)</label>
         <label class="btn btn-gh w-full cursor-pointer" id="pof-file-lbl"><i data-lucide="upload" class="w-4 h-4"></i><span>เลือกไฟล์ PO</span>
         <input type="file" accept="application/pdf,image/*" class="hidden" onchange="pofFile(this)"></label></div>
       <div class="grid grid-cols-2 gap-3">
         <div><label class="lbl">เลขที่ PO <span class="text-red-500">*</span></label><input id="pof-no" class="fld" inputmode="numeric" placeholder="2026000xxxx"></div>
         <div><label class="lbl">วันที่สั่ง</label><input id="pof-date" type="date" class="fld" value="${today()}"></div>
-        <div class="col-span-2"><label class="lbl">ผู้ขาย <span class="text-red-500">*</span></label><input id="pof-vendor" class="fld" list="dl-vendor"><datalist id="dl-vendor">${[...new Set(DB.po.map(p=>p.vendor))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist></div>
+        <div class="col-span-2"><label class="lbl" id="pof-vlabel">${POF.type === 'HIRE' ? 'ผู้รับเหมา' : 'ผู้ขาย'} <span class="text-red-500">*</span></label><input id="pof-vendor" class="fld" list="dl-vendor"><datalist id="dl-vendor"></datalist></div>
         <div><label class="lbl">กำหนดส่ง</label><input id="pof-del" type="date" class="fld"></div>
         <div><label class="lbl">หมายเหตุ / ใช้กับงาน</label><input id="pof-remark" class="fld" placeholder="เช่น งานเสาเข็มเจาะ"></div>
       </div>
-      <div class="flex items-center justify-between pt-2"><h4 class="font-extrabold text-slate-700">รายการสินค้า</h4></div>
+      <div class="flex items-center justify-between pt-2"><h4 class="font-extrabold text-slate-700" id="pof-ltitle">${POF.type === 'HIRE' ? 'รายการจ้าง' : 'รายการสินค้า'}</h4></div>
       <div id="pof-lines" class="space-y-3"></div>
       <button class="btn btn-gh w-full" onclick="POF.lines.push(newLine(POF.lines.at(-1)?.cat));drawLines()"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มรายการ</button>
       <div class="flex gap-2">
         ${meta ? `<button class="btn btn-gh py-3" onclick="aiNext()">ข้าม ⏭</button>` : ''}
         <button class="btn btn-pri btn-save flex-1 py-3 text-base" onclick="savePOForm()" ${dup ? 'disabled' : ''}><i data-lucide="save" class="w-5 h-5"></i>บันทึก PO${meta && meta.idx+1 < meta.total ? ' แล้วไปใบถัดไป' : ''}</button></div>
     </div>`, true);
+  pofVendorList();
+  if (pre?.vendor) $('#pof-vendor').value = pre.vendor;
   if (meta) {
     $('#pof-no').value = meta.poNo || ''; $('#pof-vendor').value = meta.vendor || '';
     $('#pof-date').value = meta.poDate || ''; $('#pof-del').value = meta.deliveryDate || ''; $('#pof-remark').value = meta.remark || '';
   }
   drawLines();
+}
+function pofVendorList() {
+  const v = POF.type === 'HIRE' ? [...DB.contractors.map(c => c.name), ...DB.po.filter(p => poTypeOf(p) === 'HIRE').map(p => p.vendor)]
+                                : DB.po.filter(p => poTypeOf(p) === 'BUY').map(p => p.vendor);
+  $('#dl-vendor').innerHTML = [...new Set(v.filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('');
+}
+function pofType(t) {
+  if (POF.type === t) return;
+  POF.type = t;
+  document.querySelectorAll('#pof-type button').forEach((b, i) => b.classList.toggle('on', ['BUY','HIRE'][i] === t));
+  $('#pof-vlabel').innerHTML = (t === 'HIRE' ? 'ผู้รับเหมา' : 'ผู้ขาย') + ' <span class="text-red-500">*</span>';
+  $('#pof-ltitle').textContent = t === 'HIRE' ? 'รายการจ้าง' : 'รายการสินค้า';
+  POF.lines = POF.lines.filter(L => PO_CATS[t].includes(L.cat));
+  if (!POF.lines.length) POF.lines = [newLine(t === 'HIRE' ? 'HIRE' : 'REBAR')];
+  pofVendorList(); drawLines();
 }
 async function pofFile(inp) {
   const f = inp.files[0]; if (!f) return;
@@ -1481,6 +2046,14 @@ function lineCalc(L) {
       const name = L.kind === 'อื่นๆ' ? L.other.trim() : L.kind, pipe = /^ท่อ/.test(name);
       return { spec:`${name} ${L.size.trim()}${pipe && n(L.len) ? ` ยาว ${n(L.len)} ม.` : ''}`.trim(), pcs, pcsUnit: pipe ? 'เส้น' : 'ตัว', poQty:pcs, poUnit: pipe ? 'เส้น' : 'ตัว', kgPerPcs:0, info:'' };
     }
+    case 'BARCUT': case 'HIRE': {
+      const x = expandJobLine(L), kg = x.rows.reduce((a,r) => a + (L.cat === 'BARCUT' ? r.poQty : 0), 0);
+      const chips = x.locs.map(l => `<span class="badge ${x.missing.includes(l) ? 'bg-red-100 text-red-700' : x.had.includes(l) ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${esc(l)}</span>`).join(' ');
+      return { spec: L.cat === 'BARCUT' ? `ชุดเหล็กดัด ${L.tpl}` : (L.hdesc || 'ค่าแรง' + (WORK_TYPES[L.wt] || '')), pcs:x.rows.length, pcsUnit: L.cat === 'BARCUT' ? 'ชุด' : 'ฐาน', poQty:kg, poUnit:'กก.', kgPerPcs:0,
+        info: x.locs.length ? `<div class="flex flex-wrap gap-1 my-1">${chips}</div><b>${x.rows.length}</b> ${L.cat === 'BARCUT' ? 'ชุด · ' + fmtKg(kg) : 'ฐาน'}`
+          + (x.missing.length ? `<div class="text-red-600 font-bold">⛔ ไม่พบงาน${L.cat === 'BARCUT' ? ' (ชุด ' + esc(L.tpl) + ')' : ' ' + esc(WORK_TYPES[L.wt])}: ${x.missing.map(esc).join(', ')}</div>` : '')
+          + (x.had.length ? `<div class="text-amber-700">⚠ มี PO ${L.cat === 'BARCUT' ? 'ซื้อ' : 'จ้าง'}อยู่แล้ว: ${x.had.map(esc).join(', ')} (จะเพิ่ม PO นี้ต่อท้าย)</div>` : '') : 'ใส่จุดงาน เช่น P140-P149 หรือ P150, P151' };
+    }
     default:
       return { spec:L.desc.trim(), pcs, pcsUnit:L.unit, poQty:pcs, poUnit:L.unit, kgPerPcs:0, info:'ไม่นำเข้าสโตร์ (เก็บไว้ให้ยอด PO ครบ)' };
   }
@@ -1496,12 +2069,17 @@ function drawLines() {
     if (L.cat === 'SHEETPILE') body = f(i,'section','หน้าตัด','placeholder="400×125×13 มม."','col-span-2') + f(i,'len','ยาว (ม.)',num) + f(i,'pcs','จำนวน (แผ่น) *',num) + f(i,'poKg','น้ำหนักตาม PO (กก.)',num,'col-span-2');
     if (L.cat === 'SONIC') body = sel(i,'kind','ชนิด',['ท่อ Sonic','ข้องอ 90°','ข้อต่อตรง (Coupler)','อื่นๆ'],'col-span-2') + (L.kind==='อื่นๆ' ? f(i,'other','ชื่อรายการ','','col-span-2') : '') + f(i,'size','ขนาด','','col-span-2') + (/^ท่อ/.test(L.kind) ? f(i,'len','ยาว (ม.)',num) : '') + f(i,'pcs',`จำนวน (${/^ท่อ/.test(L.kind)?'เส้น':'ตัว'}) *`,num);
     if (L.cat === 'SERVICE') body = f(i,'desc','รายการ','placeholder="ค่าขนส่ง"','col-span-2') + f(i,'pcs','จำนวน',num) + f(i,'unit','หน่วย');
+    const ta = (k, label, ph) => `<div class="col-span-2"><label class="lbl">${label}</label><textarea rows="2" class="fld" placeholder="${ph}" oninput="POF.lines[${i}].${k}=this.value;lineInfo(${i})">${esc(L[k])}</textarea></div>`;
+    if (L.cat === 'BARCUT') body = `<div class="col-span-2"><label class="lbl">ชุดเหล็ก (Template)</label><select class="fld" onchange="POF.lines[${i}].tpl=this.value;lineInfo(${i})">${tplGroups().filter(t => tplMode(t.name) === 'SET').map(t => `<option ${t.name===L.tpl?'selected':''}>${esc(t.name)}</option>`).join('') || '<option value="">— ยังไม่มี Template แบบชุด —</option>'}</select></div>`
+      + ta('locs', 'ฐานที่สั่ง (จุดงาน)', 'P140-P149 หรือ P150, P151');
+    if (L.cat === 'HIRE') body = `<div><label class="lbl">ประเภทงาน</label><select class="fld" onchange="POF.lines[${i}].wt=this.value;lineInfo(${i})">${Object.entries(WORK_TYPES).map(([k,v]) => `<option value="${k}" ${k===L.wt?'selected':''}>${v}</option>`).join('')}</select></div>`
+      + f(i,'hdesc','รายการจ้าง','placeholder="ค่าแรงฐานราก (ไม่บังคับ)"') + ta('locs', 'ฐานที่จ้าง (จุดงาน)', 'P140-P149 หรือ P150, P151');
     return `<div class="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
       <div class="flex items-center gap-2 mb-2"><span class="font-extrabold text-slate-500 text-sm">#${i+1}</span>
-        <select class="fld flex-1 font-bold" onchange="POF.lines[${i}]={...newLine(this.value)};drawLines()">${Object.keys(CAT).map(c => `<option value="${c}" ${c===L.cat?'selected':''}>${CAT[c].icon} ${CAT[c].name}</option>`).join('')}</select>
+        <select class="fld flex-1 font-bold" onchange="POF.lines[${i}]={...newLine(this.value)};drawLines()">${PO_CATS[POF.type].map(c => `<option value="${c}" ${c===L.cat?'selected':''}>${CAT[c].icon} ${CAT[c].name}</option>`).join('')}</select>
         ${POF.lines.length > 1 ? `<button class="btn btn-gh px-3" onclick="POF.lines.splice(${i},1);drawLines()"><i data-lucide="trash-2" class="w-4 h-4 text-red-500"></i></button>` : ''}</div>
       ${L.src ? `<div class="text-[11px] text-violet-700 bg-violet-50 rounded-lg px-2 py-1 mb-2">📄 ใน PO: ${esc(L.src)}</div>` : ''}
-      <div class="grid grid-cols-2 gap-2">${body}${L.cat !== 'SERVICE' ? f(i,'detail','รายละเอียดเพิ่ม (ไม่บังคับ)','placeholder="เช่น ของเก่า, รหัส P-36 ถึง P-53"','col-span-2') : ''}</div>
+      <div class="grid grid-cols-2 gap-2">${body}${!['SERVICE','HIRE'].includes(L.cat) ? f(i,'detail','รายละเอียดเพิ่ม (ไม่บังคับ)','placeholder="เช่น ของเก่า, รหัส P-36 ถึง P-53"','col-span-2') : ''}</div>
       <div id="li-${i}" class="text-xs mt-2"></div></div>`;
   }).join('');
   POF.lines.forEach((_, i) => lineInfo(i));
@@ -1515,19 +2093,32 @@ async function savePOForm() {
   const poNo = $('#pof-no').value.trim(), vendor = $('#pof-vendor').value.trim();
   if (!poNo) return toast('กรุณาใส่เลขที่ PO', 'err');
   if (DB.po.some(p => p.poNo === poNo)) return toast('เลข PO นี้มีในระบบแล้ว', 'err');
-  if (!vendor) return toast('กรุณาใส่ชื่อผู้ขาย', 'err');
-  const lines = POF.lines.map(L => ({ ...lineCalc(L), category:L.cat, detail:L.detail }));
-  const bad = lines.findIndex(l => !(l.pcs > 0) || !l.spec || /^-|ยาว 0 ม\.$|หนา 0 มม\./.test(l.spec));
-  if (bad >= 0) return toast(`รายการ #${bad+1} ข้อมูลไม่ครบ`, 'err');
-  const payload = { poNo, vendor, poDate:$('#pof-date').value, deliveryDate:$('#pof-del').value, remark:$('#pof-remark').value, file:POF.file, fileUrl:POF.meta?.fileUrl || '',
-    lines: lines.map(l => ({ category:l.category, spec:l.spec, detail:l.detail, pcs:l.pcs, pcsUnit:l.pcsUnit, poQty:l.poQty, poUnit:l.poUnit, kgPerPcs:+l.kgPerPcs.toFixed(4) })) };
-  const sum = `<b>PO ${esc(poNo)}</b> · ${esc(vendor)}<br>` + lines.map(l => `• ${CAT[l.category].icon} ${esc(l.spec)} <b>${fmt(l.pcs)} ${esc(l.pcsUnit)}</b>`).join('<br>');
+  if (!vendor) return toast(POF.type === 'HIRE' ? 'กรุณาใส่ชื่อผู้รับเหมา' : 'กรุณาใส่ชื่อผู้ขาย', 'err');
+  const lines = [], sumL = [];
+  for (let i = 0; i < POF.lines.length; i++) {
+    const L = POF.lines[i];
+    if (L.cat === 'BARCUT' || L.cat === 'HIRE') {
+      const x = expandJobLine(L);
+      if (!x.rows.length) return toast(`รายการ #${i+1}: ยังไม่ได้ใส่ฐาน หรือไม่พบงานของฐานที่ใส่`, 'err');
+      if (x.missing.length) return toast(`รายการ #${i+1}: ไม่พบงานของ ${x.missing.join(', ')} — สร้างงานก่อน หรือลบออก`, 'err');
+      lines.push(...x.rows);
+      sumL.push(`• ${CAT[L.cat].icon} ${esc(lineCalc(L).spec)} <b>${x.rows.length} ${L.cat === 'BARCUT' ? 'ชุด' : 'ฐาน'}</b> <span class="text-slate-500">(${x.locs.map(esc).join(', ')})</span>`);
+    } else {
+      const c = lineCalc(L);
+      if (!(c.pcs > 0) || !c.spec || /^-|ยาว 0 ม\.$|หนา 0 มม\./.test(c.spec)) return toast(`รายการ #${i+1} ข้อมูลไม่ครบ`, 'err');
+      lines.push({ category:L.cat, spec:c.spec, detail:L.detail, pcs:c.pcs, pcsUnit:c.pcsUnit, poQty:c.poQty, poUnit:c.poUnit, kgPerPcs:+c.kgPerPcs.toFixed(4) });
+      sumL.push(`• ${CAT[L.cat].icon} ${esc(c.spec)} <b>${fmt(c.pcs)} ${esc(c.pcsUnit)}</b>`);
+    }
+  }
+  const payload = { poNo, vendor, poType:POF.type, poDate:$('#pof-date').value, deliveryDate:$('#pof-del').value, remark:$('#pof-remark').value, file:POF.file, fileUrl:POF.meta?.fileUrl || '', lines };
+  const sum = `<span class="badge ${PO_TYPE[POF.type].cls}">${PO_TYPE[POF.type].icon} ${PO_TYPE[POF.type].name}</span> <b>PO ${esc(poNo)}</b> · ${esc(vendor)}<br>` + sumL.join('<br>');
   const data = { ...payload };
   closeModal();
   const ok = await submit('savePO', data, 'ยืนยันบันทึก PO', sum, 'บันทึก PO ' + poNo + ' เรียบร้อย ✅');
+  if (ok && lines.some(l => l.jobId)) { JSEL.clear(); if (!POF.meta) render(); }
   if (ok && POF.meta) return aiNext();
   if (!ok) { // เปิดฟอร์มกลับพร้อมข้อมูลเดิม
-    const keep = POF; openPOForm(keep.meta); POF = keep;
+    const keep = POF; openPOForm(keep.meta, { type:keep.type, lines:keep.lines }); POF = keep;
     $('#pof-no').value = poNo; $('#pof-vendor').value = vendor; $('#pof-date').value = payload.poDate; $('#pof-del').value = payload.deliveryDate; $('#pof-remark').value = payload.remark;
     if (POF.file) $('#pof-file-lbl span').textContent = '📎 ' + POF.file.name;
     drawLines();
@@ -1592,7 +2183,7 @@ function aiToMeta(po, fileUrl, idx, total) {
     L.src = a.description || '';
     return L;
   });
-  return { poNo:po.po_no || '', vendor:po.vendor || '', poDate:po.po_date || '', deliveryDate:po.delivery_date || '', remark:po.remark || '',
+  return { poType: po.po_type === 'HIRE' ? 'HIRE' : 'BUY', poNo:po.po_no || '', vendor:po.vendor || '', poDate:po.po_date || '', deliveryDate:po.delivery_date || '', remark:po.remark || '',
            warnings:po.warnings || [], fileUrl, idx, total, lines };
 }
 
@@ -1621,7 +2212,7 @@ function viewHist() {
   $('#view').innerHTML = `<div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 mb-3 grid grid-cols-2 sm:grid-cols-5 gap-2">
       <div><label class="lbl">ตั้งแต่</label><input type="date" class="fld" value="${HF.from}" onchange="HF.from=this.value;viewHist();icons()"></div>
       <div><label class="lbl">ถึง</label><input type="date" class="fld" value="${HF.to}" onchange="HF.to=this.value;viewHist();icons()"></div>
-      <div><label class="lbl">ประเภทวัสดุ</label><select class="fld" onchange="HF.cat=this.value;viewHist();icons()"><option value="">ทั้งหมด</option>${STOCK_CATS.map(c => `<option value="${c}" ${HF.cat===c?'selected':''}>${CAT[c].name}</option>`).join('')}</select></div>
+      <div><label class="lbl">ประเภทวัสดุ</label><select class="fld" onchange="HF.cat=this.value;viewHist();icons()"><option value="">ทั้งหมด</option>${[...STOCK_CATS,'BP'].map(c => `<option value="${c}" ${HF.cat===c?'selected':''}>${CAT[c].name}</option>`).join('')}</select></div>
       <div><label class="lbl">รายการ</label><select class="fld" onchange="HF.type=this.value;viewHist();icons()"><option value="">ทั้งหมด</option>${Object.keys(TYPE).map(k => `<option value="${k}" ${HF.type===k?'selected':''}>${TYPE[k].name}</option>`).join('')}</select></div>
       <div class="col-span-2 sm:col-span-1"><label class="lbl">ค้นหา</label><input class="fld" value="${esc(HF.q)}" placeholder="PO, ผู้รับ, จุดใช้งาน…" onchange="HF.q=this.value;viewHist();icons()"></div>
     </div>
