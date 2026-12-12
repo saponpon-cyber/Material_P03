@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2d5a">
-<title>ระบบงานเหล็ก P03</title>
+<title>ระบบงาน P03</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -54,8 +54,8 @@ html,body{margin:0;font-family:'Sarabun',-apple-system,'Segoe UI',sans-serif;bac
     <div class="bg-white rounded-3xl shadow-2xl p-6">
       <div class="text-center mb-5">
         <div class="text-4xl mb-1">🏗️</div>
-        <h1 class="text-2xl font-extrabold text-slate-800">ระบบงานเหล็ก P03</h1>
-        <p class="text-sm text-slate-500">Bored Pile · Footing · Column</p>
+        <h1 class="text-2xl font-extrabold text-slate-800">ระบบงาน P03</h1>
+        <p class="text-sm text-slate-500">เหล็ก · น้ำมัน · เงินสดย่อย</p>
       </div>
       <label class="lbl">ชื่อผู้ใช้</label>
       <select id="lg-name" class="fld mb-3"><option>กำลังโหลด…</option></select>
@@ -75,7 +75,7 @@ html,body{margin:0;font-family:'Sarabun',-apple-system,'Segoe UI',sans-serif;bac
   <aside class="side-bg hidden lg:flex fixed inset-y-0 left-0 w-64 flex-col text-white z-30">
     <div class="p-4 border-b border-white/10">
       <div class="logo-set flex gap-1.5 mb-3" data-h="h-8"></div>
-      <div class="font-extrabold text-lg leading-tight">ระบบงานเหล็ก P03</div>
+      <div class="font-extrabold text-lg leading-tight">ระบบงาน P03</div>
       <div class="text-xs text-blue-200">ทางคู่ ขอนแก่น–หนองคาย · อุดรธานี</div>
     </div>
     <nav class="side-nav flex-1 overflow-y-auto p-3 scrollbar-hide"></nav>
@@ -112,7 +112,7 @@ html,body{margin:0;font-family:'Sarabun',-apple-system,'Segoe UI',sans-serif;bac
   <aside class="side-bg absolute inset-y-0 left-0 w-72 max-w-[85%] text-white flex flex-col fade">
     <div class="p-4 border-b border-white/10 flex items-start gap-2">
       <div class="flex-1"><div class="logo-set flex gap-1.5 mb-2" data-h="h-7"></div>
-        <div class="font-extrabold leading-tight">ระบบงานเหล็ก P03</div></div>
+        <div class="font-extrabold leading-tight">ระบบงาน P03</div></div>
       <button onclick="closeDrawer()" class="p-1"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
     <nav class="side-nav flex-1 overflow-y-auto p-3"></nav>
@@ -149,7 +149,7 @@ const TYPE = { IN:{ name:'รับเข้า', cls:'bg-emerald-100 text-emera
 const CACHE_KEY = 'p03_steel_v2_cache', NAME_KEY = 'p03_steel_v2_name', SESSION_KEY = 'p03_steel_v2_session', RPT_KEY = 'p03_steel_v2_report';
 
 /* ===================== STATE ===================== */
-let DB = { po:[], lines:[], tx:[], users:[], locations:[], machines:[], boq:[], progress:[] };
+let DB = { po:[], lines:[], tx:[], users:[], locations:[], machines:[], boq:[], progress:[], fuel:[] };
 let D = null, busy = false, SESSION = null, ALL_USERS = null;
 
 /* ===================== UTIL ===================== */
@@ -258,7 +258,7 @@ function setSync(state, text) {
   $('#sync-icon').classList.toggle('spin', state === 'busy');
   $('#sync-dot').className = 'w-2 h-2 rounded-full ' + ({ ok:'bg-emerald-500', busy:'bg-amber-400', err:'bg-red-500' }[state] || 'bg-slate-400');
 }
-const isFormRoute = () => /-(in|out|po)$|^set$/.test(ROUTE);
+const isFormRoute = () => /-(in|out|po|day|mc)$|^set$/.test(ROUTE);
 async function refresh(manual) {
   if (!configured()) return;
   setSync('busy', 'กำลังซิงค์…');
@@ -432,6 +432,9 @@ const SUBTITLE = {
   out: m => m === 'FT' ? 'จ่ายชุดเหล็ก · ตำแหน่งที่ใช้ · วันที่ · รูป → ใบเบิก PDF' : 'จ่ายตามตำแหน่งงาน · จำนวน · วันที่ · รูป → ใบเบิก PDF'
 };
 MODS.forEach(m => Object.keys(SUB).forEach(k => PAGES[`${m}-${k}`] = { t:`${MOD[m].name} · ${SUB[k].t}`, s:SUBTITLE[k](m), icon:SUB[k].icon, fn:() => VIEWS[k](m) }));
+const FUEL_TABS = [['ov', 'ภาพรวม', 'gauge'], ['day', 'จ่ายน้ำมันประจำวัน', 'fuel'], ['in', 'รับน้ำมันเข้า', 'truck'], ['rpt', 'รายงานประจำวัน', 'file-text'], ['mc', 'เครื่องจักร', 'tractor']];
+const FUEL_SUB = { ov:'คงเหลือในสโตร์ · การใช้รายวัน · เครื่องที่ใช้มากสุด', day:'บันทึกเติมน้ำมันรายเครื่อง · เลขไมล์/ชั่วโมง · งานที่ทำ', in:'รับน้ำมันเข้าสโตร์ (ซื้อ ปตท. / รับจากน้ำพอง)', rpt:'รายงานน้ำมันประจำวัน — พิมพ์ / บันทึก PDF', mc:'รายการเครื่องจักร · ผู้ดูแล · อัตราสิ้นเปลือง' };
+FUEL_TABS.forEach(([k, t, ic]) => PAGES['FUEL-' + k] = { t:'น้ำมัน · ' + t, s:FUEL_SUB[k], icon:ic, fn:() => FUEL_VIEWS[k]() });
 const VIEWS = { ov: m => m === 'FT' ? viewFTOverview() : m === 'COL' ? viewCOLOverview() : viewOverview(m), po: m => viewPO(m), in: m => viewIn(m), out: m => viewOut(m) };
 
 let ROUTE = 'home';
@@ -441,20 +444,25 @@ function route() {
   const r = (location.hash || '#home').slice(1).split('?')[0];
   ROUTE = PAGES[r] ? r : 'home';
   const m = (ROUTE.match(/^(BP|FT|COL)-/) || [])[1]; if (m) ls.set('p03_steel_v2_mod', m);
-  if (SESSION) { closeModal(); drawNav(); render(); window.scrollTo(0, 0); }
+  if (SESSION) { closeModal(); $$('.ask-ov').forEach(e => e.remove()); drawNav(); render(); window.scrollTo(0, 0); }
 }
 window.addEventListener('hashchange', route);
 
 function drawNav() {
   const item = (id, label, icon, badge) => `<a href="#${id}" onclick="closeDrawer()" class="nav-item ${ROUTE===id?'on':''}"><i data-lucide="${icon}" class="w-[18px] h-[18px]"></i><span class="flex-1">${label}</span>${badge ? `<span class="badge bg-amber-400 text-amber-950">${badge}</span>` : ''}</a>`;
-  let html = item('home', 'หน้าแรก', 'home') + item('stock', 'สต็อกเหล็กรวม', 'warehouse') + `<div class="nav-grp">งานหลัก</div>`;
+  let html = item('home', 'หน้าแรก', 'home') + `<div class="nav-grp">🏗️ ระบบรับ-จ่ายเหล็ก</div>` + item('stock', 'สต็อกเหล็กรวม', 'warehouse');
   const curM = (ROUTE.match(/^(BP|FT|COL)-/) || [])[1];
   MODS.forEach(m => {
     const open = D ? modPOs(m).filter(p => !D.poStat[p.poNo].done).length : 0;
     html += `<a href="#${m}-ov" onclick="closeDrawer()" class="nav-item ${curM === m ? 'on' : ''}"><span class="w-[18px] text-center">${MOD[m].icon}</span>
       <span class="flex-1 leading-tight">${MOD[m].name}<span class="block text-[11px] font-normal opacity-70">${MOD[m].th}</span></span>${open ? `<span class="badge bg-amber-400 text-amber-950" title="PO ค้างรับ">${open}</span>` : ''}</a>`;
   });
-  html += `<div class="nav-grp">อื่นๆ</div>` + item('hist', 'ประวัติ / รายงาน', 'history') + item('set', 'ตั้งค่า', 'settings');
+  html += item('hist', 'ประวัติ / รายงานเหล็ก', 'history');
+  const onF = /^FUEL-/.test(ROUTE), outF = (DB.fuel || []).filter(t => t.date === today() && t.type === 'OUT').length;
+  html += `<div class="nav-grp">⛽ ระบบน้ำมัน</div><a href="#FUEL-ov" onclick="closeDrawer()" class="nav-item ${onF ? 'on' : ''}"><i data-lucide="fuel" class="w-[18px] h-[18px]"></i>
+    <span class="flex-1 leading-tight">ระบบน้ำมัน<span class="block text-[11px] font-normal opacity-70">เบิก-จ่าย · รายงานประจำวัน</span></span>${outF ? `<span class="badge bg-amber-400 text-amber-950" title="รายการจ่ายวันนี้">${outF}</span>` : ''}</a>`;
+  html += `<div class="nav-grp">💵 ระบบเงินสดย่อย</div><div class="nav-item opacity-50 cursor-default"><i data-lucide="wallet" class="w-[18px] h-[18px]"></i><span class="flex-1">เร็วๆ นี้</span></div>`;
+  html += `<div class="nav-grp">อื่นๆ</div>` + item('set', 'ตั้งค่า', 'settings');
   // แถบย่อยด้านบน (ภาพรวม / PO รวม / รับเหล็ก / จ่ายเหล็ก)
   const st = $('#subtabs');
   if (curM) {
@@ -466,6 +474,11 @@ function drawNav() {
         return `<a href="#${curM}-${k}" class="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-1.5 sm:px-3 py-2.5 text-[13px] sm:text-sm font-bold whitespace-nowrap border-b-[3px] ${on ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800 ' + tabCls[k]}">
           <i data-lucide="${SUB[k].icon}" class="w-4 h-4 hidden sm:inline"></i>${curM === 'FT' && (k === 'in' || k === 'out') ? SUB[k].t.replace('เหล็ก', 'ชุดเหล็ก') : SUB[k].t}${k === 'po' && open ? `<span class="badge bg-amber-400 text-amber-950">${open}</span>` : ''}</a>`; }).join('')}</div>`;
     st.classList.remove('hidden');
+  } else if (/^FUEL-/.test(ROUTE)) {
+    st.innerHTML = `<div class="flex items-center gap-1 px-2 sm:px-6 max-w-6xl mx-auto overflow-x-auto scrollbar-hide">
+      <span class="hidden sm:flex items-center gap-1.5 pr-3 mr-1 border-r border-slate-200 font-extrabold text-slate-700 whitespace-nowrap">⛽ ระบบน้ำมัน</span>
+      ${FUEL_TABS.map(([k, t, ic]) => { const on = ROUTE === 'FUEL-' + k; return `<a href="#FUEL-${k}" class="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-1.5 sm:px-3 py-2.5 text-[13px] sm:text-sm font-bold whitespace-nowrap border-b-[3px] ${on ? 'border-amber-500 text-amber-700' : 'border-transparent text-slate-500 hover:text-slate-800'}"><i data-lucide="${ic}" class="w-4 h-4 hidden sm:inline"></i>${t}</a>`; }).join('')}</div>`;
+    st.classList.remove('hidden');
   } else { st.classList.add('hidden'); st.innerHTML = ''; }
   $$('.side-nav').forEach(x => x.innerHTML = html);
   const ub = `<div class="flex items-center gap-2"><div class="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center font-extrabold">${esc((SESSION?.name||'?').slice(0,1))}</div>
@@ -473,7 +486,13 @@ function drawNav() {
     <button onclick="logout()" title="ออกจากระบบ" class="p-2 rounded-lg hover:bg-white/10"><i data-lucide="log-out" class="w-4 h-4"></i></button></div>`;
   $$('.user-box').forEach(x => x.innerHTML = ub);
   const on = k => ROUTE.endsWith('-' + k);
-  $('#bottom-nav').innerHTML =
+  if (/^FUEL-/.test(ROUTE)) $('#bottom-nav').innerHTML =
+    `<a href="#home" class="bn-item"><i data-lucide="home" class="w-5 h-5"></i>หน้าแรก</a>
+     <a href="#FUEL-in" class="bn-item ${ROUTE==='FUEL-in'?'on':''}"><i data-lucide="truck" class="w-5 h-5"></i>รับน้ำมัน</a>
+     <a href="#FUEL-day" class="flex flex-col items-center -mt-5"><span class="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/40"><i data-lucide="fuel" class="w-6 h-6"></i></span><span class="text-[11px] font-bold ${ROUTE==='FUEL-day'?'text-amber-600':'text-slate-500'} mt-0.5">จ่ายน้ำมัน</span></a>
+     <a href="#FUEL-rpt" class="bn-item ${ROUTE==='FUEL-rpt'?'on':''}"><i data-lucide="file-text" class="w-5 h-5"></i>รายงาน</a>
+     <button onclick="openDrawer()" class="bn-item"><i data-lucide="layout-grid" class="w-5 h-5"></i>เมนู</button>`;
+  else $('#bottom-nav').innerHTML =
     `<a href="#home" class="bn-item ${ROUTE==='home'?'on':''}"><i data-lucide="home" class="w-5 h-5"></i>หน้าแรก</a>
      <button onclick="pickMod('in')" class="bn-item ${on('in')?'on':''}"><i data-lucide="package-plus" class="w-5 h-5"></i>รับเหล็ก</button>
      <button onclick="pickMod('out')" class="flex flex-col items-center -mt-5"><span class="w-14 h-14 rounded-2xl ${on('out')?'bg-orange-600':'bg-orange-500'} text-white flex items-center justify-center shadow-lg shadow-orange-500/40"><i data-lucide="package-minus" class="w-6 h-6"></i></span><span class="text-[11px] font-bold ${on('out')?'text-orange-600':'text-slate-500'} mt-0.5">จ่ายเหล็ก</span></button>
@@ -481,7 +500,7 @@ function drawNav() {
      <button onclick="openDrawer()" class="bn-item"><i data-lucide="layout-grid" class="w-5 h-5"></i>เมนู</button>`;
   $('#page-title').textContent = PAGES[ROUTE].t;
   $('#page-sub').textContent = PAGES[ROUTE].s;
-  document.title = PAGES[ROUTE].t + ' · ระบบงานเหล็ก P03';
+  document.title = PAGES[ROUTE].t + ' · ระบบงาน P03';
 }
 function openDrawer() { $('#drawer').classList.remove('hidden'); icons(); }
 function closeDrawer() { $('#drawer').classList.add('hidden'); }
@@ -553,7 +572,7 @@ function showBusy(on) {
 function ask(msg, opts={}) {
   return new Promise(resolve => {
     const el = document.createElement('div');
-    el.className = 'fixed inset-0 z-[58] modal-overlay flex items-center justify-center p-4';
+    el.className = 'ask-ov fixed inset-0 z-[58] modal-overlay flex items-center justify-center p-4';
     el.innerHTML = `<div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-5 fade"><p class="text-slate-800 font-semibold mb-3 whitespace-pre-line">${esc(msg)}</p>
       ${opts.input !== undefined ? `<input class="fld mb-3" id="ask-in" placeholder="${esc(opts.placeholder || '')}" value="${esc(opts.input)}">` : ''}
       <div class="flex gap-2"><button class="btn btn-gh flex-1" data-v="0">ยกเลิก</button><button class="btn btn-pri flex-1" data-v="1">${esc(opts.ok || 'ตกลง')}</button></div></div>`;
@@ -658,6 +677,8 @@ function viewHome() {
     </div>
     ${!DB.po.length ? `<div class="card p-4 mb-4 border-amber-200 bg-amber-50"><div class="font-extrabold text-amber-900 mb-1">🚀 เริ่มต้นใช้งาน</div>
       <ol class="text-sm text-amber-900 list-decimal pl-5 space-y-0.5"><li>เลือกงาน แล้วไปเมนู <b>PO รวม</b> → แนบ PDF ให้ AI อ่าน หรือกรอกเอง</li><li><b>รับเหล็ก</b> ตาม PO (แนบรูป) → พิมพ์รายงาน PDF</li><li><b>จ่ายเหล็ก</b> ตามตำแหน่งงาน (แนบรูป) → พิมพ์ใบเบิกให้เซ็น</li></ol></div>` : ''}
+    ${hubCards()}
+    <h4 class="font-extrabold text-slate-700 text-sm mb-2">🏗️ ระบบรับ-จ่ายเหล็ก</h4>
     <div class="grid md:grid-cols-3 gap-3 mb-4">${MODS.map(card).join('')}</div>
     <div class="grid lg:grid-cols-3 gap-3">
       <div class="card p-4 lg:col-span-2"><div class="flex items-center justify-between mb-1"><h3 class="font-extrabold text-slate-800">🕘 ความเคลื่อนไหวล่าสุด</h3><a href="#hist" class="text-xs font-bold text-blue-700">ดูทั้งหมด →</a></div>
@@ -1256,7 +1277,7 @@ function viewSettings() {
           <button class="btn btn-gh text-xs px-2.5 py-1.5" onclick="userForm('${esc(u.name)}')">แก้ไข</button></div>`).join('')}</div>` : ''}`;
   } else {
     const sheet = SET_TAB, key = 'code', list = sheet === 'Locations' ? DB.locations.slice().sort((a,b) => locSort(a.code, b.code)) : DB.machines;
-    const cols = sheet === 'Locations' ? ['code','name','type','zone'] : ['code','name','type'];
+    const cols = sheet === 'Locations' ? ['code','name','type','zone'] : ['code','name','type','plate','keeper','owner','group','unit'];
     body = `<div class="card overflow-hidden"><div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2"><b>${list.length} รายการ</b>
       ${isAdmin() ? `<button class="btn btn-gh text-sm" onclick="masterBulk('${sheet}')"><i data-lucide="clipboard-paste" class="w-4 h-4"></i>วางจาก Excel</button>` : '<span class="text-xs text-slate-400">แก้ไขได้เฉพาะ admin</span>'}</div>
       <div class="overflow-x-auto max-h-[60vh]"><table class="w-full text-sm"><thead class="bg-slate-50 text-xs text-slate-500 sticky top-0"><tr>${cols.map(c => `<th class="px-3 py-2 text-left">${c}</th>`).join('')}</tr></thead>
@@ -1285,14 +1306,14 @@ async function userSave() {
   await submit('saveUser', { user }, 'ยืนยันบันทึกผู้ใช้', `<b>${esc(user.name)}</b> · ${user.role === 'admin' ? 'ผู้ดูแลระบบ' : 'ผู้ใช้งาน'}`, 'บันทึกผู้ใช้แล้ว');
 }
 function masterBulk(sheet) {
-  const cols = sheet === 'Locations' ? 'code · name · type · zone' : 'code · name · type';
+  const cols = sheet === 'Locations' ? 'code · name · type · zone' : 'code · name · type · ทะเบียน · ผู้ดูแล · เจ้าของ(รถเช่า) · กลุ่ม (COMPANY/GEN/RENT/PRIVATE) · หน่วย (กม./ชม./เที่ยว)';
   openModal(mHead(`วางข้อมูล ${sheet === 'Locations' ? 'จุดงาน' : 'เครื่องจักร'} จาก Excel`) + `
     <p class="text-sm text-slate-500 mb-2">คัดลอกจาก Excel (ไม่ต้องมีหัวตาราง) เรียงคอลัมน์: <b>${cols}</b> — code ที่มีอยู่แล้วจะถูกอัปเดต</p>
     <textarea id="mb-txt" class="fld h-48 font-mono text-xs"></textarea>
     <button class="btn btn-pri w-full mt-3 btn-save" onclick="masterBulkSave('${sheet}')">นำเข้า</button>`);
 }
 async function masterBulkSave(sheet) {
-  const cols = sheet === 'Locations' ? ['code','name','type','zone'] : ['code','name','type'];
+  const cols = sheet === 'Locations' ? ['code','name','type','zone'] : ['code','name','type','plate','keeper','owner','group','unit'];
   const rows = $('#mb-txt').value.split(/\r?\n/).map(l => l.split('\t')).filter(c => c[0]?.trim() && !/^code$/i.test(c[0].trim())).map(c => cols.reduce((o, k, i) => (o[k] = (c[i] || '').trim(), o), {}));
   if (!rows.length) return toast('ไม่พบข้อมูล', 'err');
   closeModal();
@@ -1721,6 +1742,339 @@ function bpLocType(v) {
   });
   OUT_F.locs = [...new Set([...OUT_F.locs, ...add])].sort(locSort); viewOut('BP'); icons();
 }
+
+/* ===================== ระบบน้ำมัน ===================== */
+const FGRP = { COMPANY:'เครื่องจักร / รถบริษัท', GEN:'เครื่องปั่นไฟ', RENT:'รถเช่า', PRIVATE:'รถส่วนตัว' };
+const FGRP_ORDER = ['COMPANY', 'GEN', 'RENT', 'PRIVATE'];
+const FUEL_SRC = ['ซื้อน้ำมัน ปตท.', 'รับน้ำมันจากน้ำพอง', 'อื่นๆ'];
+const mcGroup = m => m.group || (/^R-/.test(m.code) ? 'RENT' : /^PV-/.test(m.code) ? 'PRIVATE' : /^PEC|ปั่นไฟ/.test(m.code + m.name) ? 'GEN' : 'COMPANY');
+const mcUnit = m => m.unit || (/สิบล้อ|หกล้อ|รถน้ำ/.test(m.type + m.name) ? 'เที่ยว' : /กระบะ|ปิกอัพ|เทรลเลอร์|เก๋ง|SUV|เจโร่/.test(m.type + m.name) ? 'กม.' : 'ชม.');
+const mcByCode = code => DB.machines.find(m => m.code === code);
+function mcList() {
+  return DB.machines.slice().sort((a, b) => FGRP_ORDER.indexOf(mcGroup(a)) - FGRP_ORDER.indexOf(mcGroup(b)) || (n(a.sort) || 999) - (n(b.sort) || 999) || a.code.localeCompare(b.code));
+}
+const mcPlate = m => m.plate || ((m.name.match(/\(([^)]+)\)/) || [])[1] || '');
+const mcName = m => m.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/·.*$/, '').trim();
+const fuelRows = () => (DB.fuel || []).slice().sort((a, b) => (a.date + a.createdAt).localeCompare(b.date + b.createdAt));
+const fl = v => n(v).toLocaleString('th-TH', { maximumFractionDigits:2 });
+/** คงเหลือในสโตร์ ณ สิ้นวัน d (ไม่ใส่ d = ปัจจุบัน) */
+function fuelStock(d) { let s = 0; (DB.fuel || []).forEach(t => { if (d && t.date > d) return; s += t.type === 'OUT' ? -n(t.liters) : n(t.liters); }); return s; }
+const dayBefore = d => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+const dShort2 = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return `${d}/${m}/${String(y + 543).slice(2)}`; };
+/** รายการก่อนวันที่ d ของเครื่อง (ล่าสุด) — fill = ต้องมีลิตร, meter = ต้องมีเลขไมล์ */
+function mcLast(code, d, need) {
+  const r = (DB.fuel || []).filter(t => t.type === 'OUT' && t.machine === code && t.date < d && (need === 'fill' ? n(t.liters) > 0 : need === 'meter' ? t.meter !== '' : true));
+  return r.sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))[0] || null;
+}
+const mcDay = (code, d) => (DB.fuel || []).filter(t => t.type === 'OUT' && t.machine === code && t.date === d);
+function rateText(m, dist, liters) {
+  const u = mcUnit(m); if (!n(dist) || !n(liters)) return '';
+  return u === 'กม.' ? `${fl(n(dist) / n(liters))} กม./ล.` : u === 'ชม.' ? `${fl(n(liters) / n(dist))} ล./ชม.` : `${fl(n(liters) / n(dist))} ล./เที่ยว`;
+}
+
+/** อัตราการใช้น้ำมันของเครื่องในช่วงวันที่ [from,to] — ใช้งานรวม (Σ ระยะ/ชม./เที่ยว) เทียบลิตรรวม */
+function mcRate(m, from, to) {
+  const R = (DB.fuel || []).filter(t => t.type === 'OUT' && t.machine === m.code && (!from || t.date >= from) && (!to || t.date <= to));
+  // ลิตรที่เติมคู่กับระยะ/ชม. ที่วัดได้ (เลขครั้งนี้ − ครั้งก่อน) เท่านั้นที่นำมาคิดอัตรา
+  const D = R.filter(t => t.dist !== '' && n(t.dist) > 0);
+  const use = D.reduce((a, t) => a + n(t.dist), 0), rl = D.reduce((a, t) => a + n(t.liters), 0), lit = R.reduce((a, t) => a + n(t.liters), 0);
+  const u = mcUnit(m), v = use && rl ? (u === 'กม.' ? use / rl : rl / use) : 0;
+  return { u, use, lit, rl, v, n: R.length, txt: v ? rateText(m, use, rl) : '' };
+}
+const RATE_LBL = { 'ชม.':'ล./ชม.', 'กม.':'กม./ล.', 'เที่ยว':'ล./เที่ยว' };
+let FOV_P = 'm';
+
+/* ---------- หน้าแรก: การ์ดระบบ ---------- */
+function hubCards() {
+  const td = today(), out = (DB.fuel || []).filter(t => t.date === td && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0), st = fuelStock();
+  const steelKg = [...modItems('BP'), ...modItems('COL')].reduce((a, i) => a + i.stock * i.kgPer, 0);
+  const card = (href, grad, icon, title, big, sub, extra = '') => `<a ${href ? `href="${href}"` : ''} class="rounded-2xl p-4 text-white bg-gradient-to-br ${grad} shadow-lg ${href ? 'lift' : 'opacity-60'} block">
+    <div class="flex items-center gap-2"><span class="text-2xl">${icon}</span><span class="font-extrabold text-lg flex-1">${title}</span>${href ? '<i data-lucide="chevron-right" class="w-5 h-5 opacity-70"></i>' : ''}</div>
+    <div class="text-3xl font-extrabold mt-2">${big}</div><div class="text-xs opacity-85">${sub}</div>${extra}</a>`;
+  return `<div class="grid sm:grid-cols-3 gap-3 mb-4">
+    ${card('#stock', 'from-slate-700 to-slate-900', '🏗️', 'ระบบรับ-จ่ายเหล็ก', tons(steelKg) + ' <span class="text-base font-semibold">ตัน</span>', 'เหล็กคงเหลือ (Bored Pile + Column)')}
+    ${card('#FUEL-day', 'from-amber-500 to-orange-600', '⛽', 'ระบบน้ำมัน', fl(st) + ' <span class="text-base font-semibold">ลิตร</span>', `คงเหลือในสโตร์ · วันนี้จ่าย ${fl(out)} ล.`)}
+    ${card('', 'from-emerald-600 to-teal-700', '💵', 'ระบบเงินสดย่อย', 'เร็วๆ นี้', 'อยู่ระหว่างพัฒนา')}</div>`;
+}
+
+/* ---------- ภาพรวมน้ำมัน ---------- */
+function viewFuelOv() {
+  const td = today(), ym = td.slice(0, 7), F = DB.fuel || [];
+  const st = fuelStock(), outT = F.filter(t => t.date === td && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0);
+  const outM = F.filter(t => t.date.startsWith(ym) && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0);
+  const inM = F.filter(t => t.date.startsWith(ym) && t.type === 'IN').reduce((a, t) => a + n(t.liters), 0);
+  const days = []; for (let i = 13; i >= 0; i--) { const x = new Date(); x.setDate(x.getDate() - i); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); days.push(x.toISOString().slice(0, 10)); }
+  const dv = days.map(d => ({ d, out: F.filter(t => t.date === d && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0), in: F.filter(t => t.date === d && t.type === 'IN').reduce((a, t) => a + n(t.liters), 0) }));
+  const mx = Math.max(1, ...dv.map(x => x.out)), avg = dv.reduce((a, x) => a + x.out, 0) / 14;
+  const byM = {}; F.filter(t => t.date.startsWith(ym) && t.type === 'OUT').forEach(t => byM[t.machine] = (byM[t.machine] || 0) + n(t.liters));
+  const top = Object.entries(byM).sort((a, b) => b[1] - a[1]).slice(0, 10), tmx = Math.max(1, ...top.map(x => x[1]));
+  const byG = {}; Object.entries(byM).forEach(([c, l]) => { const m = mcByCode(c); const g = m ? mcGroup(m) : 'COMPANY'; byG[g] = (byG[g] || 0) + l; });
+  const rcv = F.filter(t => t.type !== 'OUT').sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 6);
+  const daysLeft = avg > 0 ? st / avg : 0;
+  $('#view').innerHTML = `
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+      <div class="card p-4 col-span-2 lg:col-span-1 border-l-4 ${daysLeft && daysLeft < 3 ? 'border-l-red-500' : 'border-l-amber-500'}"><div class="text-xs font-bold text-slate-500">คงเหลือในสโตร์</div>
+        <div class="text-4xl font-extrabold text-slate-800">${fl(st)} <span class="text-base text-slate-400">ลิตร</span></div>
+        <div class="text-xs ${daysLeft && daysLeft < 3 ? 'text-red-600 font-bold' : 'text-slate-500'}">${avg ? `ใช้เฉลี่ย ${fl(Math.round(avg))} ล./วัน · พอใช้อีก ~${fl(Math.floor(daysLeft))} วัน` : '-'}</div></div>
+      ${kpi(fl(outT), 'จ่ายวันนี้ (ลิตร)', 'text-orange-600')}${kpi(fl(outM), 'จ่ายเดือนนี้ (ลิตร)')}${kpi(fl(inM), 'รับเข้าเดือนนี้ (ลิตร)', 'text-emerald-700')}</div>
+    <div class="grid lg:grid-cols-3 gap-3">
+      <div class="card p-4 lg:col-span-2"><div class="flex items-center justify-between mb-2"><h3 class="font-extrabold text-slate-800">การจ่ายน้ำมัน 14 วันล่าสุด</h3><span class="text-xs text-slate-500">เฉลี่ย ${fl(Math.round(avg))} ล./วัน</span></div>
+        <div class="flex items-end gap-1 h-44">${dv.map(x => `<div class="flex-1 flex flex-col items-center justify-end h-full min-w-0" title="${thDate(x.d)} จ่าย ${fl(x.out)} ล.${x.in ? ' · รับ ' + fl(x.in) : ''}">
+          <span class="text-[10px] text-slate-500">${x.out ? fl(x.out) : ''}</span><div class="w-full rounded-t ${x.d === td ? 'bg-orange-500' : 'bg-amber-300'}" style="height:${x.out / mx * 80}%"></div>
+          <span class="text-[10px] text-slate-400 mt-1">${+x.d.slice(8)}</span>${x.in ? '<span class="text-[9px] text-emerald-600 font-bold">+รับ</span>' : '<span class="text-[9px]">&nbsp;</span>'}</div>`).join('')}</div></div>
+      <div class="card p-4"><h3 class="font-extrabold text-slate-800 mb-2">เดือนนี้ แยกกลุ่ม</h3>
+        ${FGRP_ORDER.map(g => `<div class="flex justify-between py-1.5 border-t border-slate-100 first:border-0 text-sm"><span>${FGRP[g]}</span><b>${fl(byG[g] || 0)} ล.</b></div>`).join('')}</div>
+      <div class="card p-4 lg:col-span-2"><h3 class="font-extrabold text-slate-800 mb-2">ใช้น้ำมันมากสุดเดือนนี้</h3>
+        ${top.length ? top.map(([c, l]) => { const m = mcByCode(c) || { code:c, name:c, type:'' }; return `<div class="flex items-center gap-2 py-1 text-sm"><span class="w-40 truncate"><b>${esc(c)}</b> <span class="text-slate-500">${esc(mcName(m))}</span></span><div class="flex-1 h-3 bg-slate-100 rounded"><div class="h-full bg-amber-400 rounded" style="width:${l / tmx * 100}%"></div></div><span class="w-20 text-right font-bold">${fl(l)} ล.</span></div>`; }).join('') : '<p class="text-sm text-slate-400">ยังไม่มีข้อมูล</p>'}</div>
+      <div class="card p-4"><div class="flex items-center justify-between mb-1"><h3 class="font-extrabold text-slate-800">รับเข้าล่าสุด</h3><a href="#FUEL-in" class="text-xs font-bold text-blue-700">ทั้งหมด →</a></div>
+        ${rcv.length ? rcv.map(t => `<div class="flex justify-between py-1.5 border-t border-slate-100 first:border-0 text-sm"><span>${thDate(t.date)} · ${esc(t.type === 'ADJ' ? 'ปรับยอด' : t.source)}</span><b class="${n(t.liters) < 0 ? 'text-red-600' : 'text-emerald-700'}">${n(t.liters) > 0 ? '+' : ''}${fl(t.liters)} ล.</b></div>`).join('') : '<p class="text-sm text-slate-400">ยังไม่มี</p>'}</div>
+    </div>${fuelRateSection()}`;
+}
+
+/** ส่วนอัตราการใช้น้ำมันในภาพรวม แยกตามหน่วยที่กรอก */
+function fuelRateSection() {
+  const td = today(), from = FOV_P === 'm' ? td.slice(0, 8) + '01' : FOV_P === '30' ? (() => { const x = new Date(td + 'T00:00:00'); x.setDate(x.getDate() - 29); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); })() : '';
+  const rows = mcList().map(m => ({ m, r: mcRate(m, from, td) })).filter(x => x.r.lit || x.r.use);
+  // ค่าเฉลี่ยของเครื่องประเภทเดียวกัน (หน่วยเดียวกัน) ไว้เทียบ
+  const typeAvg = {}; rows.forEach(({ m, r }) => { if (!r.v) return; const k = r.u + '|' + (m.type || mcName(m)); (typeAvg[k] ??= { use:0, lit:0, c:0 }); typeAvg[k].use += r.use; typeAvg[k].lit += r.rl; typeAvg[k].c++; });
+  const avgOf = (m, u) => { const a = typeAvg[u + '|' + (m.type || mcName(m))]; return a && a.c > 1 ? (u === 'กม.' ? a.use / a.lit : a.lit / a.use) : 0; };
+  const chip = (k, t) => `<button class="px-3 py-1 rounded-full text-xs font-bold ${FOV_P === k ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}" onclick="FOV_P='${k}';viewFuelOv();icons()">${t}</button>`;
+  const block = (u, icon, title, useLbl) => {
+    const L = rows.filter(x => x.r.u === u); if (!L.length) return '';
+    const tu = L.reduce((a, x) => a + x.r.use, 0), tl = L.reduce((a, x) => a + x.r.lit, 0), trl = L.reduce((a, x) => a + x.r.rl, 0);
+    const okL = L.filter(x => x.r.v), mx = Math.max(...okL.map(x => x.r.v), 0) || 1;
+    okL.sort((a, b) => u === 'กม.' ? a.r.v - b.r.v : b.r.v - a.r.v); // เปลืองสุดขึ้นก่อน
+    const noRate = L.filter(x => !x.r.v);
+    const line = ({ m, r }) => {
+      const av = avgOf(m, u), worse = av ? (u === 'กม.' ? r.v < av * 0.8 : r.v > av * 1.2) : false;
+      return `<tr class="border-t border-slate-100"><td class="px-3 py-1.5"><b>${esc(m.code)}</b> <span class="text-xs text-slate-500">${esc(mcName(m))}</span></td>
+        <td class="px-2 text-right whitespace-nowrap">${r.use ? fl(r.use) : '-'}</td><td class="px-2 text-right whitespace-nowrap">${fl(r.lit)}</td>
+        <td class="px-2 w-[34%]">${r.v ? `<div class="flex items-center gap-2"><div class="flex-1 h-2.5 bg-slate-100 rounded"><div class="h-full rounded ${worse ? 'bg-red-400' : 'bg-sky-400'}" style="width:${r.v / mx * 100}%"></div></div>
+          <b class="w-16 text-right ${worse ? 'text-red-600' : 'text-slate-800'}">${fl(Math.round(r.v * 100) / 100)}</b></div>${av ? `<div class="text-[10px] ${worse ? 'text-red-600 font-bold' : 'text-slate-400'}">เฉลี่ยประเภทเดียวกัน ${fl(Math.round(av * 100) / 100)}${worse ? (u === 'กม.' ? ' · ประหยัดน้อยกว่าเฉลี่ย' : ' · เปลืองกว่าเฉลี่ย') : ''}</div>` : ''}`
+          : `<span class="text-[11px] text-slate-400">${r.use ? 'ยังไม่มีการเติมในช่วงนี้' : 'ยังไม่ได้กรอกเลข' + (u === 'เที่ยว' ? 'เที่ยว' : u === 'ชม.' ? 'ชั่วโมง' : 'ไมล์')}</span>`}</td></tr>`;
+    };
+    return `<div class="card overflow-hidden"><div class="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center gap-2"><span class="text-lg">${icon}</span><b class="text-slate-800">${title}</b>
+        <span class="text-xs text-slate-500">หน่วย ${RATE_LBL[u]}</span><span class="ml-auto text-sm">เฉลี่ยทั้งกลุ่ม <b>${tu && trl ? fl(Math.round((u === 'กม.' ? tu / trl : trl / tu) * 100) / 100) + ' ' + RATE_LBL[u] : '-'}</b></span></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[560px]"><thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-3 py-1.5 text-left">เครื่องจักร</th><th class="px-2 text-right">${useLbl}</th><th class="px-2 text-right">ลิตร</th><th class="px-2 text-left">อัตรา (${RATE_LBL[u]}) ${u === 'กม.' ? '· น้อย = เปลือง' : '· มาก = เปลือง'}</th></tr></thead>
+      <tbody>${[...okL, ...noRate].map(line).join('')}</tbody>
+      <tfoot class="bg-slate-50 font-bold"><tr class="border-t border-slate-200"><td class="px-3 py-1.5">รวม ${L.length} คัน</td><td class="px-2 text-right">${fl(tu)}</td><td class="px-2 text-right">${fl(tl)}</td><td></td></tr></tfoot></table></div></div>`;
+  };
+  const body = block('ชม.', '🚜', 'เครื่องจักร (ชั่วโมงทำงาน)', 'ชม.ทำงาน') + block('กม.', '🛻', 'รถ (เลขไมล์)', 'ระยะ กม.') + block('เที่ยว', '🚚', 'รถบรรทุก / รถน้ำ (จำนวนเที่ยว)', 'เที่ยว');
+  return `<div class="mt-4"><div class="flex flex-wrap items-center gap-2 mb-2"><h3 class="font-extrabold text-slate-800 text-lg">อัตราการใช้น้ำมัน</h3><span class="text-xs text-slate-500">คิดจากระยะ/ชั่วโมง/เที่ยวที่กรอก (เลขครั้งนี้ − ครั้งก่อน) เทียบลิตรที่เติมในช่วงที่เลือก</span>
+      <div class="ml-auto flex gap-1">${chip('m', 'เดือนนี้')}${chip('30', '30 วัน')}${chip('all', 'ทั้งหมด')}</div></div>
+    <div class="grid gap-3">${body || '<div class="card p-4 text-sm text-slate-400">ยังไม่มีข้อมูลเลขไมล์/ชั่วโมง/เที่ยวในช่วงนี้</div>'}</div></div>`;
+}
+
+/* ---------- จ่ายน้ำมันประจำวัน ---------- */
+let FD = { date:'', q:'', grp:'', inp:{}, edit:'' };
+function viewFuelDay() {
+  FD.date ||= today();
+  const d = FD.date, yst = fuelStock(dayBefore(d)), F = DB.fuel || [];
+  const inD = F.filter(t => t.date === d && t.type !== 'OUT').reduce((a, t) => a + n(t.liters), 0), outD = F.filter(t => t.date === d && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0);
+  const q = FD.q.toLowerCase();
+  const list = mcList().filter(m => m.active !== '0' && (!FD.grp || mcGroup(m) === FD.grp) && (!q || (m.code + m.name + mcPlate(m) + (m.keeper || '')).toLowerCase().includes(q)));
+  const pend = Object.entries(FD.inp).filter(([c, v]) => v && (v.liters || v.meter || v.dist || v.work)).length;
+  const row = m => {
+    const u = mcUnit(m), prev = mcLast(m.code, d, 'fill'), pm = mcLast(m.code, d, 'meter'), saved = mcDay(m.code, d), v = FD.inp[m.code] || {};
+    const C = esc(m.code);
+    const prevTxt = prev ? `ครั้งก่อน ${dShort2(prev.date)}${prev.meter !== '' ? ' · ' + fl(prev.meter) + ' ' + (u === 'ชม.' ? 'ชม.' : 'กม.') : ''} · <b>${fl(prev.liters)} ล.</b>` : 'ยังไม่เคยเติม';
+    const savedHtml = saved.map(t => `<div class="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-sm mt-1.5">
+        <span class="flex-1">${n(t.liters) ? '✅' : '📝'} ${t.meter !== '' ? `${u === 'ชม.' ? 'ชม.' : 'ไมล์'} ${fl(t.meter)} · ` : ''}${t.dist !== '' ? `ระยะ ${fl(t.dist)} ${u} · ` : ''}${n(t.liters) ? `<b>${fl(t.liters)} ล.</b>` : '<span class="text-slate-500">ไม่ได้เติม</span>'}${t.work ? ' · ' + esc(t.work) : ''}${rateText(m, t.dist, t.liters) ? ` <span class="text-[11px] text-slate-500">(${rateText(m, t.dist, t.liters)})</span>` : ''}</span>
+        <button class="text-xs font-bold text-blue-700" onclick="fuelEdit('${esc(t.id)}')">แก้</button><button class="text-xs font-bold text-red-600" onclick="fuelDel('${esc(t.id)}')">ลบ</button></div>`).join('');
+    const dist = u === 'เที่ยว' ? n(v.dist) : (v.meter !== undefined && v.meter !== '' && pm) ? n(v.meter) - n(pm.meter) : 0;
+    const showForm = !saved.length || FD.edit === m.code || v._open;
+    return `<div class="card p-3 ${saved.length ? 'border-emerald-200' : ''}">
+      <div class="flex items-start gap-2"><div class="flex-1 min-w-0"><div class="font-extrabold text-slate-800 truncate">${esc(mcName(m))} <span class="text-sm font-bold text-slate-500">${C}</span>${mcPlate(m) ? ` <span class="text-xs text-slate-400">(${esc(mcPlate(m))})</span>` : ''}</div>
+        <div class="text-xs text-slate-500">${m.keeper ? '👤 ' + esc(m.keeper) + ' · ' : ''}${m.owner ? esc(m.owner) + ' · ' : ''}${prevTxt}</div></div>
+        ${saved.length && !showForm ? `<button class="text-xs font-bold text-amber-700 whitespace-nowrap" onclick="FD.inp['${C}']={_open:1};viewFuelDay();icons()">+ เติมอีก</button>` : ''}</div>
+      ${savedHtml}
+      ${showForm ? `<div class="grid grid-cols-2 sm:grid-cols-[1fr_1fr_2fr_auto] gap-2 mt-2 items-end">
+        ${u === 'เที่ยว' ? `<div><label class="text-[10px] text-slate-500">ระยะวิ่ง (เที่ยว)</label><input type="number" inputmode="decimal" class="fld !py-2" value="${esc(v.dist ?? '')}" oninput="fuelInp('${C}','dist',this.value)"></div>`
+          : `<div><label class="text-[10px] text-slate-500">เลข${u === 'ชม.' ? 'ชั่วโมง' : 'ไมล์'}</label><input type="number" inputmode="decimal" class="fld !py-2" placeholder="${pm ? 'ก่อน ' + fl(pm.meter) : ''}" value="${esc(v.meter ?? '')}" oninput="fuelInp('${C}','meter',this.value)"></div>`}
+        <div><label class="text-[10px] text-slate-500">ลิตร</label><input type="number" inputmode="decimal" class="fld !py-2 font-bold" value="${esc(v.liters ?? '')}" oninput="fuelInp('${C}','liters',this.value)"></div>
+        <div class="col-span-2 sm:col-span-1"><label class="text-[10px] text-slate-500">งานที่จะได้ทำ / หมายเหตุ</label><input class="fld !py-2" list="dl-work" value="${esc(v.work ?? '')}" oninput="fuelInp('${C}','work',this.value)"></div>
+        <button class="btn btn-org !py-2 col-span-2 sm:col-span-1 btn-save" onclick="fuelSaveOne('${C}')">บันทึก</button></div>
+        <div class="text-[11px] text-slate-500 mt-1" id="fd-hint-${C}">${dist ? `ระยะวิ่ง ${fl(dist)} ${u}${dist < 0 ? ' <b class="text-red-600">เลขน้อยกว่าครั้งก่อน</b>' : ''}${rateText(m, dist, v.liters) ? ' · ' + rateText(m, dist, v.liters) : ''}` : ''}</div>` : ''}</div>`;
+  };
+  const byG = {}; list.forEach(m => (byG[mcGroup(m)] ??= []).push(m));
+  $('#view').innerHTML = `
+    <div class="sticky top-[104px] z-10 -mx-4 sm:mx-0 px-4 sm:px-0 pb-2 bg-[#eef2f7]">
+      <div class="card p-3 flex flex-wrap items-center gap-3">
+        <input type="date" class="fld !w-auto font-bold" value="${esc(d)}" onchange="FD.date=this.value;FD.inp={};FD.edit='';viewFuelDay();icons()">
+        <div class="flex gap-4 text-sm flex-1 flex-wrap"><span>คงเหลือเมื่อวาน <b>${fl(yst)}</b></span>${inD ? `<span class="text-emerald-700">รับ <b>+${fl(inD)}</b></span>` : ''}<span class="text-orange-700">จ่ายวันนี้ <b>${fl(outD)}</b></span><span>คงเหลือ <b class="text-lg ${yst + inD - outD < 0 ? 'text-red-600' : 'text-slate-800'}">${fl(yst + inD - outD)}</b> ล.</span></div>
+        ${pend > 1 ? `<button class="btn btn-org !py-2 btn-save" onclick="fuelSaveAll()">บันทึกทั้งหมด (${pend})</button>` : ''}
+        <a href="#FUEL-rpt" onclick="FR.date='${esc(d)}'" class="btn btn-gh !py-2 text-sm"><i data-lucide="file-text" class="w-4 h-4"></i>รายงาน</a></div></div>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <input class="fld !w-auto flex-1 min-w-[160px]" placeholder="🔍 รหัส / ชื่อ / ทะเบียน / ผู้ดูแล" value="${esc(FD.q)}" onchange="FD.q=this.value;viewFuelDay();icons()">
+      <div class="seg flex bg-slate-100 rounded-xl p-1 overflow-x-auto">${[['', 'ทั้งหมด'], ...FGRP_ORDER.map(g => [g, FGRP[g]])].map(([g, t]) => `<button class="${FD.grp === g ? 'on' : ''} whitespace-nowrap" onclick="FD.grp='${g}';viewFuelDay();icons()">${t}</button>`).join('')}</div></div>
+    <datalist id="dl-work">${[...new Set((DB.fuel || []).map(t => t.work).filter(Boolean))].slice(-40).map(w => `<option value="${esc(w)}">`).join('')}</datalist>
+    ${FGRP_ORDER.filter(g => byG[g]).map(g => `<h4 class="font-extrabold text-slate-700 text-sm mt-4 mb-2">${FGRP[g]} <span class="font-normal text-slate-400">${byG[g].length}</span></h4>
+      <div class="grid lg:grid-cols-2 gap-2">${byG[g].map(row).join('')}</div>`).join('') || emptyState('🚜', 'ยังไม่มีเครื่องจักร', 'เพิ่มที่เมนู เครื่องจักร', "go('FUEL-mc')", 'ไปที่เครื่องจักร')}`;
+}
+function fuelInp(code, k, v) {
+  (FD.inp[code] ||= {})[k] = v;
+  const m = mcByCode(code), u = mcUnit(m), x = FD.inp[code], pm = mcLast(code, FD.date, 'meter');
+  const dist = u === 'เที่ยว' ? n(x.dist) : (x.meter !== undefined && x.meter !== '' && pm) ? n(x.meter) - n(pm.meter) : 0;
+  const el = document.getElementById('fd-hint-' + code);
+  if (el) el.innerHTML = dist ? `ระยะวิ่ง ${fl(dist)} ${u}${dist < 0 ? ' <b class="text-red-600">เลขน้อยกว่าครั้งก่อน</b>' : ''}${rateText(m, dist, x.liters) ? ' · ' + rateText(m, dist, x.liters) : ''}` : '';
+}
+function fuelEntry(code) {
+  const m = mcByCode(code), u = mcUnit(m), x = FD.inp[code] || {}, pm = mcLast(code, FD.date, 'meter');
+  const meter = u === 'เที่ยว' ? '' : (x.meter ?? '');
+  const dist = u === 'เที่ยว' ? (x.dist ?? '') : (meter !== '' && pm ? Math.round((n(meter) - n(pm.meter)) * 100) / 100 : '');
+  return { id:x.id || '', date:FD.date, type:'OUT', machine:code, meter, dist, liters:n(x.liters), work:x.work || '' };
+}
+async function fuelSaveOne(code) {
+  const e = fuelEntry(code), m = mcByCode(code);
+  if (!e.liters && e.meter === '' && e.dist === '' && !e.work) return toast('ยังไม่ได้กรอกข้อมูล', 'err');
+  if (e.dist !== '' && n(e.dist) < 0 && !(await ask(`${code}: เลขไมล์/ชั่วโมงน้อยกว่าครั้งก่อน — บันทึกต่อ?`))) return;
+  const after = fuelStock(FD.date) - e.liters + (e.id ? n((DB.fuel.find(t => t.id === e.id) || {}).liters) : 0);
+  if (after < 0 && !(await ask(`น้ำมันในสโตร์จะติดลบ (${fl(after)} ล.) — บันทึกต่อ?`))) return;
+  const r = await submit('saveFuel', { entries:[e] }, '', '', `บันทึก ${code} ${fl(e.liters)} ล. แล้ว`);
+  if (r) { delete FD.inp[code]; FD.edit = ''; viewFuelDay(); icons(); }
+}
+async function fuelSaveAll() {
+  const codes = Object.keys(FD.inp).filter(c => { const v = FD.inp[c]; return v && (v.liters || v.meter || v.dist || v.work); });
+  const ents = codes.map(fuelEntry);
+  const tot = ents.reduce((a, e) => a + e.liters, 0);
+  const r = await submit('saveFuel', { entries:ents }, `บันทึก ${ents.length} เครื่อง?`, ents.map(e => `• ${esc(e.machine)} · ${fl(e.liters)} ล.${e.work ? ' · ' + esc(e.work) : ''}`).join('<br>') + `<br><b>รวม ${fl(tot)} ลิตร</b>`, 'บันทึกแล้ว ✅');
+  if (r) { FD.inp = {}; viewFuelDay(); icons(); }
+}
+function fuelEdit(id) {
+  const t = DB.fuel.find(x => x.id === id); if (!t) return;
+  FD.inp[t.machine] = { id, meter:t.meter, dist:t.dist, liters:t.liters, work:t.work, _open:1 }; FD.edit = t.machine; viewFuelDay(); icons();
+}
+async function fuelDel(id) {
+  const t = DB.fuel.find(x => x.id === id); if (!t) return;
+  await submit('deleteFuel', { id }, 'ลบรายการน้ำมัน?', `${esc(t.machine || t.source)} · ${thDate(t.date, true)} · ${fl(t.liters)} ลิตร`, 'ลบแล้ว', 'ยืนยันลบ');
+}
+
+/* ---------- รับน้ำมันเข้า ---------- */
+let FI = {};
+function viewFuelIn() {
+  FI.date ||= today(); FI.source ??= FUEL_SRC[0]; FI.liters ??= ''; FI.docNo ??= ''; FI.note ??= '';
+  const list = (DB.fuel || []).filter(t => t.type !== 'OUT').sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+  $('#view').innerHTML = `<div class="grid lg:grid-cols-5 gap-3">
+    <div class="card p-4 space-y-3 lg:col-span-2 h-fit"><h3 class="font-extrabold text-slate-800">⛽ รับน้ำมันเข้าสโตร์</h3>
+      <div class="grid grid-cols-2 gap-3"><div><label class="lbl">วันที่ *</label><input type="date" class="fld" value="${esc(FI.date)}" onchange="FI.date=this.value"></div>
+        <div><label class="lbl">จำนวน (ลิตร) *</label><input type="number" inputmode="decimal" class="fld text-lg font-bold" value="${esc(FI.liters)}" oninput="FI.liters=this.value"></div></div>
+      <div><label class="lbl">แหล่งที่มา</label><select class="fld" onchange="FI.source=this.value">${FUEL_SRC.map(s => `<option ${s === FI.source ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="grid grid-cols-2 gap-3"><div><label class="lbl">เลขที่ใบส่งของ / บิล</label><input class="fld" value="${esc(FI.docNo)}" oninput="FI.docNo=this.value"></div>
+        <div><label class="lbl">หมายเหตุ</label><input class="fld" value="${esc(FI.note)}" oninput="FI.note=this.value"></div></div>
+      ${photoBox('ถ่ายบิล / มิเตอร์รถส่งน้ำมัน (ไม่บังคับ)').replace('<span class="text-red-500">*</span>', '')}
+      <div class="text-sm text-slate-600">คงเหลือปัจจุบัน <b>${fl(fuelStock())}</b> ล. → หลังรับ <b class="text-emerald-700">${fl(fuelStock() + n(FI.liters))}</b> ล.</div>
+      <button class="btn btn-grn w-full py-3 btn-save" onclick="fuelInSave()"><i data-lucide="check-circle-2" class="w-5 h-5"></i>บันทึกรับน้ำมัน</button>
+      ${isAdmin() ? `<button class="btn btn-gh w-full text-sm" onclick="fuelAdj()">ปรับยอดคงเหลือ (นับสต็อกจริง)</button>` : ''}</div>
+    <div class="card overflow-hidden lg:col-span-3"><div class="px-4 py-3 border-b border-slate-100 font-extrabold text-slate-800">ประวัติรับเข้า / ปรับยอด</div>
+      ${list.length ? list.slice(0, 100).map(t => `<div class="flex items-center gap-3 px-4 py-2.5 border-t border-slate-100 first:border-0">
+        <div class="w-10 h-10 rounded-xl flex items-center justify-center ${t.type === 'IN' ? 'bg-emerald-100' : 'bg-slate-100'}">${t.type === 'IN' ? '⛽' : '⚖️'}</div>
+        <div class="flex-1 min-w-0"><div class="font-bold text-sm">${thDate(t.date)} · ${esc(t.type === 'ADJ' ? 'ปรับยอด' : t.source)}</div><div class="text-xs text-slate-500 truncate">${t.docNo ? 'เลขที่ ' + esc(t.docNo) + ' · ' : ''}${esc(t.note)} · ${esc(t.recorder)}</div></div>
+        <b class="${n(t.liters) < 0 ? 'text-red-600' : 'text-emerald-700'} whitespace-nowrap">${n(t.liters) > 0 ? '+' : ''}${fl(t.liters)} ล.</b>
+        ${String(t.photos || '').trim() ? `<a href="${esc(String(t.photos).split(' ')[0])}" target="_blank" class="text-xs">📷</a>` : ''}
+        <button class="p-1 text-slate-400 hover:text-red-600" onclick="fuelDel('${esc(t.id)}')"><i data-lucide="trash-2" class="w-4 h-4"></i></button></div>`).join('') : '<p class="text-sm text-slate-400 text-center py-8">ยังไม่มีการรับน้ำมัน</p>'}</div></div>`;
+  drawPhotos();
+}
+async function fuelInSave() {
+  if (!FI.date || !(n(FI.liters) > 0)) return toast('ใส่วันที่และจำนวนลิตร', 'err');
+  const r = await submit('saveFuel', { entries:[{ date:FI.date, type:'IN', liters:n(FI.liters), source:FI.source, docNo:FI.docNo, note:FI.note }], photos:PHOTOS },
+    'ยืนยันรับน้ำมันเข้า', `${thDate(FI.date, true)} · ${esc(FI.source)}<br><b>+${fl(FI.liters)} ลิตร</b>${FI.docNo ? ' · ' + esc(FI.docNo) : ''}${PHOTOS.length ? '<br>📷 ' + PHOTOS.length + ' รูป' : ''}`, 'รับน้ำมันเข้าแล้ว ✅');
+  if (r) { PHOTOS = []; FI = { date:FI.date, source:FI.source }; viewFuelIn(); icons(); }
+}
+async function fuelAdj() {
+  const v = await ask(`คงเหลือในระบบ ${fl(fuelStock())} ลิตร\nนับได้จริงกี่ลิตร?`, { input:'', placeholder:'ลิตรที่นับได้', ok:'ปรับยอด' });
+  if (v === null || v === '') return;
+  const diff = Math.round((n(v) - fuelStock()) * 100) / 100;
+  if (!diff) return toast('ยอดตรงกันแล้ว', 'info');
+  await submit('saveFuel', { entries:[{ date:today(), type:'ADJ', liters:diff, note:`ปรับยอดตามนับจริง ${fl(v)} ล.` }] }, 'ยืนยันปรับยอด', `${diff > 0 ? '+' : ''}${fl(diff)} ลิตร`, 'ปรับยอดแล้ว');
+}
+
+/* ---------- รายงานประจำวัน (ตามแบบฟอร์มเดิม) ---------- */
+let FR = { date:'', all:false };
+function fuelReportData(d, all = FR.all) {
+  const F = DB.fuel || [];
+  const groups = FGRP_ORDER.map(g => ({ g, rows: mcList().filter(m => mcGroup(m) === g && m.active !== '0').map(m => {
+    const prev = mcLast(m.code, d, 'fill'), day = mcDay(m.code, d), u = mcUnit(m);
+    const lit = day.reduce((a, t) => a + n(t.liters), 0), dist = day.reduce((a, t) => a + (t.dist === '' ? 0 : n(t.dist)), 0), meter = day.filter(t => t.meter !== '').map(t => t.meter).pop() || '';
+    const work = day.map(t => t.work).filter(Boolean).join(', '), carry = !work && (mcLast(m.code, d) || {}).work || '';
+    return { m, u, prev, lit, dist, meter, work, carry, note: day.map(t => t.note).filter(Boolean).join(', ') };
+  }).filter(r => all || r.lit > 0) })).filter(x => x.rows.length);
+  const yst = fuelStock(dayBefore(d)), inD = F.filter(t => t.date === d && t.type !== 'OUT'), outD = F.filter(t => t.date === d && t.type === 'OUT').reduce((a, t) => a + n(t.liters), 0);
+  const inSum = inD.reduce((a, t) => a + n(t.liters), 0);
+  return { groups, yst, inD, inSum, outD, end: yst + inSum - outD, cnt: groups.reduce((a, G) => a + G.rows.filter(r => r.lit > 0).length, 0) };
+}
+function fuelReportHtml(d, forPrint) {
+  const R = fuelReportData(d), [y, mo, dd] = d.split('-').map(Number);
+  const td = 'border:1px solid #333;padding:3px 5px';
+  const rowHtml = (r, i) => `<tr><td style="${td};text-align:center">${i + 1}</td><td style="${td}">${esc(mcName(r.m))}</td>
+    <td style="${td};white-space:nowrap">${esc([/^(R|PV)-/.test(r.m.code) ? '' : r.m.code, r.m.owner || '', mcPlate(r.m) ? (/^(R|PV)-/.test(r.m.code) ? mcPlate(r.m) : '(' + mcPlate(r.m) + ')') : ''].filter(Boolean).join('  '))}</td>
+    <td style="${td};text-align:center">${esc(r.m.keeper || '')}</td>
+    <td style="${td};text-align:center">${r.prev ? dShort2(r.prev.date) : ''}</td><td style="${td};text-align:right">${r.prev && r.prev.meter !== '' ? f2(r.prev.meter) : ''}</td><td style="${td};text-align:center">${r.prev ? fl(r.prev.liters) : ''}</td>
+    <td style="${td};text-align:center">${r.dist ? (r.u === 'เที่ยว' ? fl(r.dist) + ' เที่ยว' : f2(r.dist)) : ''}</td>
+    <td style="${td};text-align:right">${r.meter !== '' ? f2(r.meter) : ''}</td><td style="${td};text-align:center;font-weight:700">${r.lit ? fl(r.lit) : ''}</td>
+    <td style="${td}">${esc(r.work)}${r.carry ? `<span style="color:#888">${esc(r.carry)}</span>` : ''}</td><td style="${td}">${esc(r.note)}</td></tr>`;
+  const sep = t => `<tr><td colspan="12" style="${td};background:#d6eaf8;font-weight:700">${t}</td></tr>`;
+  return `<div style="text-align:center;font-weight:700;font-size:${forPrint ? 16 : 15}px;line-height:1.6">รายงานน้ำมันโครงการรถไฟทางคู่ช่วงขอนแก่น-เอ.เอส565(อุดร)<br>ประจำวันที่ ${dd} ${TH_MF[mo - 1]} ${y + 543}</div>
+  <table style="width:100%;border-collapse:collapse;font-size:${forPrint ? 11 : 12.5}px;margin-top:8px">
+    <thead><tr style="background:#f2f2f2"><th rowspan="2" style="${td}">ลำดับ</th><th rowspan="2" style="${td}">เครื่องจักร</th><th rowspan="2" style="${td}">รหัส - ทะเบียน</th><th rowspan="2" style="${td}">ชื่อผู้ดูแล</th>
+      <th colspan="4" style="${td}">เติมครั้งก่อน</th><th colspan="2" style="${td}">เติมครั้งนี้</th><th rowspan="2" style="${td}">งานที่จะได้ทำ</th><th rowspan="2" style="${td}">หมายเหตุ</th></tr>
+      <tr style="background:#f2f2f2"><th style="${td}">วันที่</th><th style="${td}">เลขไมล์</th><th style="${td}">จำนวนลิตร</th><th style="${td}">ระยะวิ่ง</th><th style="${td}">เลขไมล์</th><th style="${td}">จำนวนลิตร</th></tr></thead>
+    <tbody>${R.groups.length ? '' : `<tr><td colspan="12" style="${td};text-align:center;color:#888;padding:14px">วันนี้ยังไม่มีการเติมน้ำมัน</td></tr>`}${R.groups.map((G, gi) => (gi || G.g !== 'COMPANY' ? sep(G.g === 'COMPANY' ? '' : FGRP[G.g]) : '') + G.rows.map(rowHtml).join('')).join('')}
+      ${sep('')}
+      <tr><td colspan="8" style="${td}">เติมน้ำมัน ${R.cnt} คัน</td><td style="${td};text-align:right">จ่ายน้ำมันออก</td><td style="${td};text-align:center;font-weight:700">${fl(R.outD)}</td><td colspan="2" style="${td}"></td></tr>
+      <tr><td style="${td}"></td><td colspan="2" style="${td}">${R.inD.length ? esc(R.inD.map(t => (t.type === 'ADJ' ? 'ปรับยอด' : t.source) + ' ' + fl(t.liters) + ' ล.').join(', ')) : 'รับน้ำมันเข้า -'}</td>
+        <td colspan="3" style="${td};text-align:right">น้ำมันคงเหลือเมื่อวาน</td><td style="${td};text-align:center">${fl(R.yst)}</td><td style="${td}"></td>
+        <td style="${td};text-align:right;color:#c00">คงเหลือในสโตร์</td><td style="${td};text-align:center;color:#c00;font-weight:700">${fl(R.end)}</td><td colspan="2" style="${td}"></td></tr></tbody></table>`;
+}
+function viewFuelRpt() {
+  FR.date ||= today();
+  $('#view').innerHTML = `<div class="card p-3 mb-3 flex flex-wrap items-center gap-2">
+      <button class="btn btn-gh !py-2" onclick="FR.date=dayBefore(FR.date);viewFuelRpt();icons()">‹</button>
+      <input type="date" class="fld !w-auto font-bold" value="${esc(FR.date)}" onchange="FR.date=this.value;viewFuelRpt();icons()">
+      <button class="btn btn-gh !py-2" onclick="const x=new Date(FR.date+'T00:00:00');x.setDate(x.getDate()+1);FR.date=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');viewFuelRpt();icons()">›</button>
+      <div class="flex rounded-lg bg-slate-100 p-0.5 text-sm font-bold">${[[false, 'เฉพาะที่เติมวันนี้'], [true, 'ทุกเครื่อง']].map(([v, t]) => `<button class="px-3 py-1.5 rounded-md ${FR.all === v ? 'bg-white shadow text-slate-800' : 'text-slate-500'}" onclick="FR.all=${v};viewFuelRpt();icons()">${t}</button>`).join('')}</div>
+      <span class="flex-1"></span>
+      <a href="#FUEL-day" onclick="FD.date='${esc(FR.date)}'" class="btn btn-gh !py-2 text-sm">แก้ไขรายการวันนี้</a>
+      <button class="btn btn-pri !py-2" onclick="printWin('รายงานน้ำมัน '+FR.date, fuelReportHtml(FR.date, true), '@page{size:A4 landscape;margin:10mm}')"><i data-lucide="printer" class="w-4 h-4"></i>พิมพ์ / PDF</button></div>
+    <div class="card p-3 overflow-x-auto"><div class="min-w-[980px]">${fuelReportHtml(FR.date)}</div></div>
+    <p class="text-[11px] text-slate-500 mt-2">ข้อความสีเทาในช่อง "งานที่จะได้ทำ" = งานล่าสุดที่บันทึกไว้ (วันนี้ยังไม่ได้บันทึกใหม่)</p>`;
+}
+
+/* ---------- เครื่องจักร ---------- */
+function viewFuelMc() {
+  const ym = today().slice(0, 7), F = DB.fuel || [];
+  const byG = {}; mcList().forEach(m => (byG[mcGroup(m)] ??= []).push(m));
+  const stat = m => {
+    const R = F.filter(t => t.type === 'OUT' && t.machine === m.code), M = R.filter(t => t.date.startsWith(ym));
+    const lit = M.reduce((a, t) => a + n(t.liters), 0), last = R.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))[0];
+    return { lit, last, rate: mcRate(m).txt };
+  };
+  $('#view').innerHTML = `<div class="flex justify-end gap-2 mb-3">${isAdmin() ? `<button class="btn btn-gh text-sm" onclick="mcForm()"><i data-lucide="plus" class="w-4 h-4"></i>เพิ่มเครื่องจักร</button><button class="btn btn-gh text-sm" onclick="masterBulk('Machines')"><i data-lucide="clipboard-paste" class="w-4 h-4"></i>วางจาก Excel</button>` : ''}</div>
+    ${FGRP_ORDER.filter(g => byG[g]).map(g => `<div class="card overflow-hidden mb-3"><div class="px-4 py-2.5 border-b border-slate-100 font-extrabold text-slate-800">${FGRP[g]} <span class="text-sm font-normal text-slate-400">${byG[g].length}</span></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm min-w-[720px]"><thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-3 py-2 text-left">รหัส</th><th class="px-2 text-left">เครื่องจักร</th><th class="px-2 text-left">ทะเบียน</th><th class="px-2 text-left">ผู้ดูแล</th><th class="px-2 text-left">หน่วย</th><th class="px-2 text-left">เติมล่าสุด</th><th class="px-2 text-right">เดือนนี้ (ล.)</th><th class="px-2 pr-3 text-right">อัตราเฉลี่ย</th></tr></thead>
+      <tbody>${byG[g].map(m => { const s = stat(m); return `<tr class="border-t border-slate-100 ${isAdmin() ? 'cursor-pointer hover:bg-slate-50' : ''} ${m.active === '0' ? 'opacity-40' : ''}" ${isAdmin() ? `onclick="mcForm('${esc(m.code)}')"` : ''}>
+        <td class="px-3 py-2 font-bold whitespace-nowrap">${esc(m.code)}</td><td class="px-2">${esc(mcName(m))}${m.owner ? ` <span class="text-xs text-slate-400">${esc(m.owner)}</span>` : ''}</td><td class="px-2 whitespace-nowrap">${esc(mcPlate(m))}</td><td class="px-2">${esc(m.keeper || '')}</td><td class="px-2">${mcUnit(m)}</td>
+        <td class="px-2 whitespace-nowrap">${s.last ? thDate(s.last.date) + ' · ' + fl(s.last.liters) + ' ล.' : '-'}</td><td class="px-2 text-right font-bold">${s.lit ? fl(s.lit) : '-'}</td><td class="px-2 pr-3 text-right whitespace-nowrap">${s.rate || '-'}</td></tr>`; }).join('')}</tbody></table></div></div>`).join('') || emptyState('🚜', 'ยังไม่มีเครื่องจักร', '', '', '')}`;
+}
+function mcForm(code) {
+  const m = code ? mcByCode(code) : { code:'', name:'', type:'', plate:'', keeper:'', owner:'', group:'COMPANY', unit:'', active:'1' };
+  const f = (k, l, ph = '') => `<div><label class="lbl">${l}</label><input id="mc-${k}" class="fld" value="${esc(m[k] || '')}" placeholder="${ph}" ${k === 'code' && code ? 'disabled' : ''}></div>`;
+  openModal(mHead(code ? `แก้ไข ${esc(code)}` : 'เพิ่มเครื่องจักร') + `<div class="grid grid-cols-2 gap-3">
+    ${f('code', 'รหัส *', 'เช่น E-80')}${f('name', 'ชื่อเครื่องจักร *', 'เช่น รถขุด')}${f('type', 'ประเภท', 'เช่น รถขุด')}${f('plate', 'ทะเบียน')}${f('keeper', 'ผู้ดูแล / โซน', 'เช่น โซนบี')}${f('owner', 'เจ้าของ (รถเช่า)')}
+    <div><label class="lbl">กลุ่ม</label><select id="mc-group" class="fld">${FGRP_ORDER.map(g => `<option value="${g}" ${mcGroup(m) === g ? 'selected' : ''}>${FGRP[g]}</option>`).join('')}</select></div>
+    <div><label class="lbl">หน่วยวัดการใช้งาน</label><select id="mc-unit" class="fld">${['กม.', 'ชม.', 'เที่ยว'].map(u => `<option ${mcUnit(m) === u ? 'selected' : ''}>${u}</option>`).join('')}</select></div>
+    <div><label class="lbl">สถานะ</label><select id="mc-active" class="fld"><option value="1">ใช้งาน</option><option value="0" ${m.active === '0' ? 'selected' : ''}>เลิกใช้ / คืนรถเช่า</option></select></div></div>
+    <button class="btn btn-pri w-full mt-4 btn-save" onclick="mcSave('${esc(code || '')}')">บันทึก</button>`);
+}
+async function mcSave(code) {
+  const g = k => $('#mc-' + k).value.trim();
+  const row = { code: code || g('code'), name:g('name'), type:g('type'), plate:g('plate'), keeper:g('keeper'), owner:g('owner'), group:g('group'), unit:g('unit'), active:g('active') };
+  if (!row.code || !row.name) return toast('ใส่รหัสและชื่อ', 'err');
+  if (!code && mcByCode(row.code)) return toast('รหัสนี้มีแล้ว', 'err');
+  if (!code) row.sort = String(DB.machines.filter(m => mcGroup(m) === row.group).length + 1);
+  closeModal();
+  await submit('saveMaster', { sheet:'Machines', rows:[row] }, code ? `บันทึก ${code}?` : `เพิ่ม ${row.code}?`, `${esc(row.name)} · ${FGRP[row.group]} · ${row.unit}`, 'บันทึกแล้ว');
+}
+const FUEL_VIEWS = { ov:viewFuelOv, day:viewFuelDay, in:viewFuelIn, rpt:viewFuelRpt, mc:viewFuelMc };
 
 /* ===================== BOOT ===================== */
 (async function boot() {
